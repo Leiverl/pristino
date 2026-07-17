@@ -5,6 +5,7 @@
     "buildCommand": "npm install && npm run prisma:generate && npm run build --workspace @pristino/api"
   },
   "deploy": {
+    "preDeployCommand": "npm run prisma:push",
     "startCommand": "npm run start:prod --workspace @pristino/api",
     "healthcheckPath": "/health",
     "restartPolicyType": "ON_FAILURE",

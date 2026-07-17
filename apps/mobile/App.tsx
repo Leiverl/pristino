@@ -1,5 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Network from 'expo-network';
+import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import {
   ActivityIndicator,
@@ -13,6 +15,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {
+  enqueueInspection,
+  getPendingInspections,
+  initializeOfflineQueue,
+  removePendingInspection,
+} from './src/offline-queue';
+import { getInferenceAvailability } from './src/ml/inference';
 
 type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
 
@@ -50,6 +59,7 @@ type MarketRule = {
 
 type AuthResponse = {
   accessToken: string;
+  refreshToken: string;
   user: User;
 };
 
@@ -76,8 +86,12 @@ type AnchorResponse = {
 };
 
 const defaultApiUrl = 'http://localhost:3001';
+const accessTokenKey = 'pristino_access_token';
+const refreshTokenKey = 'pristino_refresh_token';
+let mobileRefreshPromise: Promise<AuthResponse | null> | null = null;
 
 export default function App() {
+  const inferenceAvailability = getInferenceAvailability();
   const cameraRef = useRef<CameraView | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [isPending, startTransition] = useTransition();
@@ -94,6 +108,7 @@ export default function App() {
   const [lastInspection, setLastInspection] = useState<InspectionResponse | null>(null);
   const [lastReport, setLastReport] = useState<ReportResponse | null>(null);
   const [lastAnchor, setLastAnchor] = useState<AnchorResponse | null>(null);
+  const [pendingCount, setPendingCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -121,6 +136,15 @@ export default function App() {
     handWoundsDesc: '',
     isFitForWork: true,
   });
+
+  useEffect(() => {
+    void initializeOfflineQueue().then(refreshPendingCount);
+    void SecureStore.getItemAsync(accessTokenKey).then((storedToken) => {
+      if (storedToken) {
+        setToken(storedToken);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -166,6 +190,18 @@ export default function App() {
   }
 
   function resetSession() {
+    const storedRefreshToken = SecureStore.getItemAsync(refreshTokenKey);
+    void storedRefreshToken.then((refreshToken) => {
+      if (refreshToken) {
+        void apiRequest(apiUrl, '/auth/logout', null, 'POST', { refreshToken }).catch(
+          () => undefined,
+        );
+      }
+      return Promise.all([
+        SecureStore.deleteItemAsync(accessTokenKey),
+        SecureStore.deleteItemAsync(refreshTokenKey),
+      ]);
+    });
     setToken(null);
     setMe(null);
     setLots([]);
@@ -198,6 +234,10 @@ export default function App() {
             payload,
           );
 
+          await Promise.all([
+            SecureStore.setItemAsync(accessTokenKey, response.accessToken),
+            SecureStore.setItemAsync(refreshTokenKey, response.refreshToken),
+          ]);
           setToken(response.accessToken);
           setSuccess(
             authMode === 'login'
@@ -253,18 +293,32 @@ export default function App() {
             throw new Error('Captura una foto primero.');
           }
 
-          const photo = await apiRequest<{ id: string }>(
+          const inspectionPayload = {
+            metabisulfiteEstimated: Number(inspectionForm.metabisulfiteEstimated),
+            metabisulfiteMin: Number(inspectionForm.metabisulfiteMin),
+            metabisulfiteMax: Number(inspectionForm.metabisulfiteMax),
+            wssvDetected: inspectionForm.wssvDetected,
+            wssvConfidence: Number(inspectionForm.wssvConfidence),
+            wssvLesionCount: Number(inspectionForm.wssvLesionCount),
+          };
+          const network = await Network.getNetworkStateAsync();
+
+          if (!network.isConnected || !network.isInternetReachable) {
+            await enqueueInspection({
+              lotId: selectedLotId,
+              photoUri: capturedPhotoUri,
+              payload: inspectionPayload,
+            });
+            await refreshPendingCount();
+            setSuccess('Sin conexion: inspeccion guardada para sincronizar despues.');
+            return;
+          }
+
+          const photo = await uploadPhoto(
             apiUrl,
-            `/lots/${selectedLotId}/photos`,
+            `/lots/${selectedLotId}/photos/upload`,
             token,
-            'POST',
-            {
-              filePath: capturedPhotoUri,
-              metadata: {
-                source: 'expo-camera',
-                capturedAt: new Date().toISOString(),
-              },
-            },
+            capturedPhotoUri,
           );
 
           const inspection = await apiRequest<InspectionResponse>(
@@ -275,12 +329,7 @@ export default function App() {
             {
               lotId: selectedLotId,
               photoId: photo.id,
-              metabisulfiteEstimated: Number(inspectionForm.metabisulfiteEstimated),
-              metabisulfiteMin: Number(inspectionForm.metabisulfiteMin),
-              metabisulfiteMax: Number(inspectionForm.metabisulfiteMax),
-              wssvDetected: inspectionForm.wssvDetected,
-              wssvConfidence: Number(inspectionForm.wssvConfidence),
-              wssvLesionCount: Number(inspectionForm.wssvLesionCount),
+              ...inspectionPayload,
               wssvModelVersion: 'manual-mobile-v1',
               metabisulfiteModelVersion: 'manual-mobile-v1',
             },
@@ -295,6 +344,54 @@ export default function App() {
         }
       })();
     });
+  }
+
+  function handleSyncPending() {
+    clearMessages();
+
+    startTransition(() => {
+      void (async () => {
+        try {
+          if (!token) {
+            throw new Error('Debes iniciar sesion.');
+          }
+
+          const network = await Network.getNetworkStateAsync();
+          if (!network.isConnected || !network.isInternetReachable) {
+            throw new Error('Todavia no hay conexion a internet.');
+          }
+
+          const pending = await getPendingInspections();
+          for (const item of pending) {
+            const photo = await uploadPhoto(
+              apiUrl,
+              `/lots/${item.lotId}/photos/upload`,
+              token,
+              item.photoUri,
+            );
+            await apiRequest(apiUrl, '/inspections', token, 'POST', {
+              lotId: item.lotId,
+              photoId: photo.id,
+              ...item.payload,
+              wssvModelVersion: 'manual-mobile-v1',
+              metabisulfiteModelVersion: 'manual-mobile-v1',
+            });
+            await removePendingInspection(item.id);
+          }
+
+          await refreshPendingCount();
+          await loadDashboard(token);
+          setSuccess(`${pending.length} inspecciones sincronizadas.`);
+        } catch (syncError) {
+          handleError(syncError);
+        }
+      })();
+    });
+  }
+
+  async function refreshPendingCount() {
+    const pending = await getPendingInspections();
+    setPendingCount(pending.length);
   }
 
   function handleGenerateReport() {
@@ -453,6 +550,13 @@ export default function App() {
               <InfoRow label="Email" value={me.email} />
               <InfoRow label="Empresa" value={me.company?.name ?? 'Sin empresa asignada'} />
               <PrimaryButton label="Cerrar sesion" onPress={resetSession} variant="secondary" />
+              <InfoRow label="Pendientes offline" value={String(pendingCount)} />
+              <PrimaryButton
+                label="Sincronizar pendientes"
+                onPress={handleSyncPending}
+                isPending={isPending}
+                variant="secondary"
+              />
             </Card>
 
             <Card title="Mercados">
@@ -518,6 +622,14 @@ export default function App() {
 
             <Card title="Inspeccion del lote">
               <InfoRow label="Lote seleccionado" value={selectedLot?.batchCode ?? 'Ninguno'} />
+              <InfoRow
+                label="Inferencia automatica"
+                value={
+                  inferenceAvailability.available
+                    ? 'Disponible'
+                    : inferenceAvailability.reason ?? 'No disponible'
+                }
+              />
               <FormField
                 label="Metabisulfito estimado (ppm)"
                 value={inspectionForm.metabisulfiteEstimated}
@@ -787,7 +899,7 @@ async function apiRequest<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`${apiUrl}${path}`, {
+  let response = await fetch(`${apiUrl}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -795,6 +907,24 @@ async function apiRequest<T>(
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+
+  if (response.status === 401 && token) {
+    mobileRefreshPromise ??= refreshMobileSession(apiUrl);
+    const refreshed = await mobileRefreshPromise.finally(() => {
+      mobileRefreshPromise = null;
+    });
+
+    if (refreshed) {
+      response = await fetch(`${apiUrl}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${refreshed.accessToken}`,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    }
+  }
 
   if (!response.ok) {
     const errorPayload = (await response.json().catch(() => null)) as
@@ -809,6 +939,71 @@ async function apiRequest<T>(
   }
 
   return (await response.json()) as T;
+}
+
+async function refreshMobileSession(apiUrl: string) {
+  const refreshToken = await SecureStore.getItemAsync(refreshTokenKey);
+  if (!refreshToken) {
+    return null;
+  }
+
+  const response = await fetch(`${apiUrl}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  });
+
+  if (!response.ok) {
+    await Promise.all([
+      SecureStore.deleteItemAsync(accessTokenKey),
+      SecureStore.deleteItemAsync(refreshTokenKey),
+    ]);
+    return null;
+  }
+
+  const refreshed = (await response.json()) as AuthResponse;
+  await Promise.all([
+    SecureStore.setItemAsync(accessTokenKey, refreshed.accessToken),
+    SecureStore.setItemAsync(refreshTokenKey, refreshed.refreshToken),
+  ]);
+  return refreshed;
+}
+
+async function uploadPhoto(
+  apiUrl: string,
+  path: string,
+  token: string,
+  uri: string,
+) {
+  const formData = new FormData();
+  formData.append(
+    'file',
+    {
+      uri,
+      name: `inspection-${Date.now()}.jpg`,
+      type: 'image/jpeg',
+    } as unknown as Blob,
+  );
+
+  const response = await fetch(`${apiUrl}${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errorPayload = (await response.json().catch(() => null)) as
+      | { message?: string | string[] }
+      | null;
+    const message = Array.isArray(errorPayload?.message)
+      ? errorPayload.message.join(' ')
+      : errorPayload?.message;
+    throw new Error(message ?? 'No se pudo subir la foto.');
+  }
+
+  return (await response.json()) as { id: string };
 }
 
 const styles = StyleSheet.create({

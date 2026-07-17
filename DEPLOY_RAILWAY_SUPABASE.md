@@ -50,6 +50,10 @@ PUBLIC_REPORT_BASE_URL=https://tu-dashboard.com/public/report
 LAB_WEBHOOK_SECRET=
 BLOCKCHAIN_METHOD=POESIG
 BLOCKCHAIN_PRIVATE_KEY=
+SUPABASE_URL=https://tu-proyecto.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_STORAGE_BUCKET=pristino-files
+SWAGGER_ENABLED=true
 PORT=3001
 API_PORT=3001
 ```
@@ -69,7 +73,7 @@ npm run prisma:push
 1. Crear proyecto Supabase.
 2. Cargar `DATABASE_URL` y `DIRECT_URL` en Railway.
 3. Desplegar API con Railway.
-4. Ejecutar `npm run prisma:push` contra Supabase.
+4. Railway ejecuta `npm run prisma:push` como pre-deploy.
 5. Probar `GET /health`.
 6. Crear el primer admin con `POST /auth/register`.
 

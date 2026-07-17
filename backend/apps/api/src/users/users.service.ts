@@ -5,14 +5,47 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import { hash } from 'bcryptjs';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { stripPasswordHash } from './user-response.util';
+import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async create(dto: CreateUserDto) {
+    const email = dto.email.toLowerCase();
+    const duplicate = await this.prisma.user.findUnique({ where: { email } });
+    if (duplicate) {
+      throw new ConflictException('Email already in use.');
+    }
+
+    if (dto.companyId) {
+      const company = await this.prisma.company.findUnique({
+        where: { id: dto.companyId },
+      });
+      if (!company) {
+        throw new NotFoundException('Company not found.');
+      }
+    }
+
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        passwordHash: await hash(dto.password, 12),
+        name: dto.name,
+        role: dto.role,
+        companyId: dto.companyId,
+        phone: dto.phone,
+      },
+      include: { company: true },
+    });
+
+    return stripPasswordHash(user);
+  }
 
   async findAll(requestUser: AuthenticatedUser) {
     if (requestUser.role !== Role.ADMIN && !requestUser.companyId) {

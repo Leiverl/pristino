@@ -77,11 +77,14 @@ type Inspection = {
 
 type AuthResponse = {
   accessToken: string;
+  refreshToken: string;
   user: User;
 };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 const TOKEN_STORAGE_KEY = 'pristino_dashboard_token';
+const REFRESH_TOKEN_STORAGE_KEY = 'pristino_dashboard_refresh_token';
+let refreshPromise: Promise<AuthResponse | null> | null = null;
 
 const defaultRegisterForm = {
   email: '',
@@ -122,6 +125,13 @@ export function DashboardShell() {
   const [registerForm, setRegisterForm] = useState(defaultRegisterForm);
   const [companyForm, setCompanyForm] = useState({ name: '', taxId: '', country: 'EC' });
   const [lotForm, setLotForm] = useState(defaultLotForm);
+  const [userForm, setUserForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+    role: 'SUPERVISOR' as Role,
+    companyId: '',
+  });
 
   const handleError = useCallback((value: unknown) => {
     if (value instanceof Error) {
@@ -158,6 +168,10 @@ export function DashboardShell() {
         companyId: current.companyId || companiesResponse[0]?.id || '',
       }));
       setRegisterForm((current) => ({
+        ...current,
+        companyId: current.companyId || companiesResponse[0]?.id || '',
+      }));
+      setUserForm((current) => ({
         ...current,
         companyId: current.companyId || companiesResponse[0]?.id || '',
       }));
@@ -205,6 +219,10 @@ export function DashboardShell() {
           );
 
           window.localStorage.setItem(TOKEN_STORAGE_KEY, response.accessToken);
+          window.localStorage.setItem(
+            REFRESH_TOKEN_STORAGE_KEY,
+            response.refreshToken,
+          );
           setToken(response.accessToken);
           setSuccess(
             authMode === 'login'
@@ -272,6 +290,35 @@ export function DashboardShell() {
     });
   }
 
+  async function handleCreateUser(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token) return;
+
+    setError(null);
+    setSuccess(null);
+    startTransition(() => {
+      void (async () => {
+        try {
+          await apiRequest('/users', token, 'POST', {
+            ...userForm,
+            companyId: userForm.companyId || undefined,
+          });
+          setUserForm({
+            name: '',
+            email: '',
+            password: '',
+            role: 'SUPERVISOR',
+            companyId: userForm.companyId,
+          });
+          setSuccess('Usuario creado.');
+          await loadDashboard(token);
+        } catch (requestError) {
+          handleError(requestError);
+        }
+      })();
+    });
+  }
+
   async function handleUpdateRule(
     market: string,
     payload: Partial<Pick<MarketRule, 'maxMetabisulfitePpm' | 'wssvRequired' | 'isActive' | 'notes'>>,
@@ -297,7 +344,12 @@ export function DashboardShell() {
   }
 
   function logout() {
+    const refreshToken = window.localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+    if (refreshToken) {
+      void apiRequest('/auth/logout', null, 'POST', { refreshToken }).catch(() => undefined);
+    }
     window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
     setToken(null);
     setMe(null);
     setUsers([]);
@@ -510,6 +562,53 @@ export function DashboardShell() {
                 </div>
               ))}
             </div>
+            {me.role === 'ADMIN' ? (
+              <form className="mt-6 grid gap-3" onSubmit={handleCreateUser}>
+                <Field
+                  label="Nombre"
+                  value={userForm.name}
+                  onChange={(value) => setUserForm((current) => ({ ...current, name: value }))}
+                />
+                <Field
+                  label="Email"
+                  type="email"
+                  value={userForm.email}
+                  onChange={(value) => setUserForm((current) => ({ ...current, email: value }))}
+                />
+                <Field
+                  label="Password temporal"
+                  type="password"
+                  value={userForm.password}
+                  onChange={(value) => setUserForm((current) => ({ ...current, password: value }))}
+                />
+                <SelectField
+                  label="Rol"
+                  value={userForm.role}
+                  options={[
+                    { label: 'SUPERVISOR', value: 'SUPERVISOR' },
+                    { label: 'IMPORTER', value: 'IMPORTER' },
+                    { label: 'ADMIN', value: 'ADMIN' },
+                  ]}
+                  onChange={(value) =>
+                    setUserForm((current) => ({ ...current, role: value as Role }))
+                  }
+                />
+                <SelectField
+                  label="Empresa"
+                  value={userForm.companyId}
+                  options={[{ label: 'Sin empresa', value: '' }, ...companyOptions]}
+                  onChange={(value) =>
+                    setUserForm((current) => ({ ...current, companyId: value }))
+                  }
+                />
+                <button
+                  className="rounded-2xl bg-cyan-400 px-4 py-3 font-semibold text-slate-950"
+                  type="submit"
+                >
+                  Crear usuario
+                </button>
+              </form>
+            ) : null}
           </Panel>
         </section>
 
@@ -860,14 +959,36 @@ async function apiRequest<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
+  const effectiveToken =
+    typeof window === 'undefined'
+      ? token
+      : window.localStorage.getItem(TOKEN_STORAGE_KEY) ?? token;
+  let response = await fetch(`${API_URL}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+
+  if (response.status === 401 && effectiveToken && typeof window !== 'undefined') {
+    refreshPromise ??= refreshAccessToken();
+    const refreshed = await refreshPromise.finally(() => {
+      refreshPromise = null;
+    });
+
+    if (refreshed) {
+      response = await fetch(`${API_URL}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${refreshed.accessToken}`,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    }
+  }
 
   if (!response.ok) {
     const errorPayload = (await response.json().catch(() => null)) as
@@ -882,4 +1003,28 @@ async function apiRequest<T>(
   }
 
   return (await response.json()) as T;
+}
+
+async function refreshAccessToken() {
+  const refreshToken = window.localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+  if (!refreshToken) {
+    return null;
+  }
+
+  const response = await fetch(`${API_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  });
+
+  if (!response.ok) {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+    return null;
+  }
+
+  const refreshed = (await response.json()) as AuthResponse;
+  window.localStorage.setItem(TOKEN_STORAGE_KEY, refreshed.accessToken);
+  window.localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshed.refreshToken);
+  return refreshed;
 }

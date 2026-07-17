@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { PrismaService } from './prisma.service';
 
 @Injectable()
 export class AppService {
+  constructor(private readonly prisma: PrismaService) {}
+
   getOverview() {
     return {
       service: 'pristino-worker',
@@ -10,10 +13,19 @@ export class AppService {
     };
   }
 
-  getHealth() {
+  async getHealth() {
+    let database = 'disconnected';
+    try {
+      await this.prisma.$queryRaw`SELECT 1`;
+      database = 'connected';
+    } catch {
+      database = 'disconnected';
+    }
+
     return {
       service: 'pristino-worker',
-      status: 'healthy',
+      status: database === 'connected' ? 'healthy' : 'degraded',
+      database,
     };
   }
 }

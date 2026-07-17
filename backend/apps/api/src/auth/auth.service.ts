@@ -8,10 +8,12 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
 import { hash, compare } from 'bcryptjs';
+import { createHash, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { stripPasswordHash } from '../users/user-response.util';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { TokenDto } from './dto/token.dto';
 
 @Injectable()
 export class AuthService {
@@ -31,12 +33,16 @@ export class AuthService {
     }
 
     const userCount = await this.prisma.user.count();
-    const requestedRole = dto.role ?? Role.SUPERVISOR;
+    const requestedRole = dto.role ?? Role.ADMIN;
 
-    if (requestedRole === Role.ADMIN && userCount > 0) {
+    if (userCount > 0) {
       throw new ForbiddenException(
-        'Only the first account can self-register as admin.',
+        'Public registration is closed. Ask an admin to create the account.',
       );
+    }
+
+    if (requestedRole !== Role.ADMIN) {
+      throw new ForbiddenException('The bootstrap account must be an admin.');
     }
 
     if (dto.companyId) {
@@ -103,6 +109,66 @@ export class AuthService {
     return stripPasswordHash(user);
   }
 
+  async refresh(dto: TokenDto) {
+    let payload: { sub: string; sid: string };
+
+    try {
+      payload = await this.jwtService.verifyAsync(dto.refreshToken, {
+        secret:
+          this.configService.get<string>('JWT_REFRESH_SECRET') ??
+          'pristino-dev-refresh-secret',
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token.');
+    }
+
+    const session = await this.prisma.authSession.findUnique({
+      where: { id: payload.sid },
+      include: { user: { include: { company: true } } },
+    });
+
+    if (
+      !session ||
+      session.userId !== payload.sub ||
+      session.revokedAt ||
+      session.expiresAt <= new Date() ||
+      session.refreshTokenHash !== this.hashToken(dto.refreshToken) ||
+      !session.user.isActive
+    ) {
+      throw new UnauthorizedException('Refresh session is no longer valid.');
+    }
+
+    await this.prisma.authSession.update({
+      where: { id: session.id },
+      data: { revokedAt: new Date() },
+    });
+
+    return this.createAuthResponse(session.user);
+  }
+
+  async logout(dto: TokenDto) {
+    try {
+      const payload = await this.jwtService.verifyAsync<{ sid: string }>(
+        dto.refreshToken,
+        {
+          secret:
+            this.configService.get<string>('JWT_REFRESH_SECRET') ??
+            'pristino-dev-refresh-secret',
+          ignoreExpiration: true,
+        },
+      );
+
+      await this.prisma.authSession.updateMany({
+        where: { id: payload.sid, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    } catch {
+      // Logout is intentionally idempotent.
+    }
+
+    return { success: true };
+  }
+
   private async createAuthResponse(user: {
     id: string;
     email: string;
@@ -120,15 +186,42 @@ export class AuthService {
       name: user.name,
     };
 
+    const session = await this.prisma.authSession.create({
+      data: {
+        userId: user.id,
+        refreshTokenHash: `pending-${randomUUID()}`,
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      },
+    });
+
     const accessToken = await this.jwtService.signAsync(payload, {
       secret:
         this.configService.get<string>('JWT_SECRET') ?? 'pristino-dev-secret',
-      expiresIn: '7d',
+      expiresIn: '15m',
+    });
+    const refreshToken = await this.jwtService.signAsync(
+      { sub: user.id, sid: session.id },
+      {
+        secret:
+          this.configService.get<string>('JWT_REFRESH_SECRET') ??
+          'pristino-dev-refresh-secret',
+        expiresIn: '30d',
+      },
+    );
+
+    await this.prisma.authSession.update({
+      where: { id: session.id },
+      data: { refreshTokenHash: this.hashToken(refreshToken) },
     });
 
     return {
       accessToken,
+      refreshToken,
       user: stripPasswordHash(user),
     };
+  }
+
+  private hashToken(token: string) {
+    return createHash('sha256').update(token).digest('hex');
   }
 }

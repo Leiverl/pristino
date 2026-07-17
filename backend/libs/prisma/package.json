@@ -6,6 +6,7 @@
     "generate": "prisma generate --schema schema.prisma",
     "db:push": "prisma db push --schema schema.prisma",
     "migrate:dev": "prisma migrate dev --schema schema.prisma",
+    "seed": "node seed.mjs",
     "validate": "prisma validate --schema schema.prisma"
   },
   "dependencies": {

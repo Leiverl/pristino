@@ -1,8 +1,12 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
+  validateProductionEnvironment();
+
   const app = await NestFactory.create(AppModule);
   const expressApp = app.getHttpAdapter().getInstance() as {
     set: (name: string, value: unknown) => void;
@@ -17,6 +21,11 @@ async function bootstrap() {
     origin: corsOrigins?.length ? corsOrigins : true,
     credentials: true,
   });
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -25,8 +34,47 @@ async function bootstrap() {
     }),
   );
 
+  if (process.env.SWAGGER_ENABLED !== 'false') {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Pristino API')
+      .setDescription(
+        'Control pre-exportacion y trazabilidad sanitaria de lotes.',
+      )
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+    SwaggerModule.setup(
+      'docs',
+      app,
+      SwaggerModule.createDocument(app, swaggerConfig),
+    );
+  }
+
   const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3001);
   await app.listen(port, '0.0.0.0');
+}
+
+function validateProductionEnvironment() {
+  if (process.env.NODE_ENV !== 'production') {
+    return;
+  }
+
+  const requiredSecrets = ['DATABASE_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET'];
+  const missing = requiredSecrets.filter((name) => !process.env[name]);
+
+  if (missing.length) {
+    throw new Error(
+      `Missing production environment variables: ${missing.join(', ')}`,
+    );
+  }
+
+  for (const name of ['JWT_SECRET', 'JWT_REFRESH_SECRET']) {
+    if ((process.env[name]?.length ?? 0) < 32) {
+      throw new Error(
+        `${name} must contain at least 32 characters in production.`,
+      );
+    }
+  }
 }
 
 void bootstrap();

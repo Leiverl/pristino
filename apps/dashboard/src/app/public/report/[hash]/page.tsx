@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 
 type PublicReportPageProps = {
@@ -11,6 +12,7 @@ type PublicReport = {
   hash: string;
   generatedAt: string;
   qrImageUrl: string | null;
+  blockchainVerification: boolean;
   blockchainAnchor: {
     id: string;
     method: string;
@@ -29,17 +31,8 @@ type PublicReport = {
     };
     workerHealthRecords: Array<{
       id: string;
-      temperature: number | null;
-      hasSymptoms: boolean;
-      symptoms: string | null;
-      hasHandWounds: boolean;
-      handWoundsDesc: string | null;
       isFitForWork: boolean;
       recordedAt: string;
-      worker: {
-        name: string;
-        email: string;
-      };
     }>;
     lotMarketStatuses: Array<{
       market: string;
@@ -62,6 +55,9 @@ const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 export default async function PublicReportPage({ params }: PublicReportPageProps) {
   const { hash } = await params;
   const report = await getPublicReport(hash);
+  const language = resolveLanguage((await headers()).get('accept-language'));
+  const t = translations[language];
+  const locale = language === 'ja' ? 'ja-JP' : language === 'zh' ? 'zh-CN' : language === 'en' ? 'en-US' : 'es-EC';
 
   if (!report) {
     notFound();
@@ -77,46 +73,48 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
             Pristino Trace
           </p>
           <h1 className="mt-3 text-4xl font-semibold tracking-tight text-balance">
-            Reporte publico del lote {report.lot.batchCode}
+            {t.report} {report.lot.batchCode}
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-7 text-slate-300">
-            Evidencia digital de control pre-exportacion y trazabilidad sanitaria generada por Pristino.
+            {t.description}
           </p>
         </section>
 
         <section className="grid gap-6 lg:grid-cols-[1fr_0.8fr]">
           <article className="rounded-3xl border border-white/10 bg-slate-900/70 p-6">
-            <h2 className="text-xl font-semibold">Datos del lote</h2>
+            <h2 className="text-xl font-semibold">{t.lotData}</h2>
             <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-              <DataRow label="Empresa" value={report.lot.company.name} />
+              <DataRow label={t.company} value={report.lot.company.name} />
               <DataRow label="RUC" value={report.lot.company.taxId} />
-              <DataRow label="Especie" value={report.lot.species} />
-              <DataRow label="Peso" value={`${report.lot.weightKg} kg`} />
-              <DataRow label="Finca" value={report.lot.originFarm ?? 'No registrada'} />
-              <DataRow label="Destino" value={report.lot.destinationPort ?? 'No registrado'} />
-              <DataRow label="Generado" value={new Date(report.generatedAt).toLocaleString('es-EC')} />
+              <DataRow label={t.species} value={report.lot.species} />
+              <DataRow label={t.weight} value={`${report.lot.weightKg} kg`} />
+              <DataRow label={t.farm} value={report.lot.originFarm ?? t.notAvailable} />
+              <DataRow label={t.destination} value={report.lot.destinationPort ?? t.notAvailable} />
+              <DataRow label={t.generated} value={new Date(report.generatedAt).toLocaleString(locale)} />
               <DataRow label="Hash" value={report.hash.slice(0, 24)} />
             </dl>
           </article>
 
           <article className="rounded-3xl border border-white/10 bg-slate-900/70 p-6">
-            <h2 className="text-xl font-semibold">Verificacion</h2>
+            <h2 className="text-xl font-semibold">{t.verification}</h2>
             <div className="mt-5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-200">
-              Documento verificado digitalmente.
+              {report.blockchainVerification
+                ? t.verified
+                : t.pendingVerification}
             </div>
             <dl className="mt-5 space-y-3 text-sm text-slate-300">
               <div>
-                <dt className="text-xs uppercase tracking-[0.2em] text-slate-400">Metodo</dt>
-                <dd className="mt-1">{report.blockchainAnchor?.method ?? 'Pendiente de anclaje'}</dd>
+                <dt className="text-xs uppercase tracking-[0.2em] text-slate-400">{t.method}</dt>
+                <dd className="mt-1">{report.blockchainAnchor?.method ?? t.pendingAnchor}</dd>
               </div>
               <div>
                 <dt className="text-xs uppercase tracking-[0.2em] text-slate-400">Anchor ID</dt>
-                <dd className="mt-1">{report.blockchainAnchor?.id ?? 'No disponible'}</dd>
+                <dd className="mt-1">{report.blockchainAnchor?.id ?? t.notAvailable}</dd>
               </div>
               <div>
-                <dt className="text-xs uppercase tracking-[0.2em] text-slate-400">Firma</dt>
+                <dt className="text-xs uppercase tracking-[0.2em] text-slate-400">{t.signature}</dt>
                 <dd className="mt-1 break-all">
-                  {report.blockchainAnchor?.signature?.slice(0, 40) ?? 'No disponible'}
+                  {report.blockchainAnchor?.signature?.slice(0, 40) ?? t.notAvailable}
                 </dd>
               </div>
             </dl>
@@ -134,14 +132,14 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
 
         <section className="grid gap-6 lg:grid-cols-[1fr_1fr]">
           <article className="rounded-3xl border border-white/10 bg-slate-900/70 p-6">
-            <h2 className="text-xl font-semibold">Inspeccion</h2>
+            <h2 className="text-xl font-semibold">{t.inspection}</h2>
             {inspection ? (
               <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-                <DataRow label="WSSV" value={inspection.wssvDetected ? 'Detectado' : 'No detectado'} />
-                <DataRow label="Confianza" value={inspection.wssvConfidence?.toFixed(2) ?? 'N/A'} />
-                <DataRow label="Lesiones" value={String(inspection.wssvLesionCount ?? 0)} />
+                <DataRow label="WSSV" value={inspection.wssvDetected ? t.detected : t.notDetected} />
+                <DataRow label={t.confidence} value={inspection.wssvConfidence?.toFixed(2) ?? 'N/A'} />
+                <DataRow label={t.lesions} value={String(inspection.wssvLesionCount ?? 0)} />
                 <DataRow
-                  label="Metabisulfito"
+                  label={t.metabisulfite}
                   value={
                     inspection.metabisulfiteEstimated !== null && inspection.metabisulfiteEstimated !== undefined
                       ? `${inspection.metabisulfiteEstimated} ppm`
@@ -149,7 +147,7 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
                   }
                 />
                 <DataRow
-                  label="Rango"
+                  label={t.range}
                   value={
                     inspection.metabisulfiteMin !== null &&
                     inspection.metabisulfiteMin !== undefined &&
@@ -161,12 +159,12 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
                 />
               </dl>
             ) : (
-              <p className="mt-5 text-slate-300">No hay inspeccion disponible.</p>
+              <p className="mt-5 text-slate-300">{t.noInspection}</p>
             )}
           </article>
 
           <article className="rounded-3xl border border-white/10 bg-slate-900/70 p-6">
-            <h2 className="text-xl font-semibold">Semaforo por mercado</h2>
+            <h2 className="text-xl font-semibold">{t.marketStatus}</h2>
             <div className="mt-5 space-y-3">
               {report.lot.lotMarketStatuses.map((status) => (
                 <div key={status.market} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
@@ -177,7 +175,7 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
                     </span>
                   </div>
                   <p className="mt-2 text-sm leading-6 text-slate-300">
-                    {status.reason ?? 'Sin observaciones.'}
+                    {status.reason ?? t.noObservations}
                   </p>
                 </div>
               ))}
@@ -186,36 +184,24 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
         </section>
 
         <section className="rounded-3xl border border-white/10 bg-slate-900/70 p-6">
-          <h2 className="text-xl font-semibold">Trazabilidad sanitaria</h2>
+          <h2 className="text-xl font-semibold">{t.healthTrace}</h2>
           {report.lot.workerHealthRecords.length === 0 ? (
-            <p className="mt-5 text-slate-300">No hay registros sanitarios cargados para este lote.</p>
+            <p className="mt-5 text-slate-300">{t.noHealthRecords}</p>
           ) : (
             <div className="mt-5 grid gap-4 lg:grid-cols-2">
               {report.lot.workerHealthRecords.map((record) => (
                 <article key={record.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
                   <div className="flex items-center justify-between gap-4">
                     <div>
-                      <h3 className="font-semibold text-white">{record.worker.name}</h3>
-                      <p className="text-sm text-slate-400">{record.worker.email}</p>
+                      <h3 className="font-semibold text-white">{t.healthVerified}</h3>
+                      <p className="text-sm text-slate-400">
+                        {new Date(record.recordedAt).toLocaleString(locale)}
+                      </p>
                     </div>
                     <span className={`rounded-full px-3 py-1 text-xs font-semibold ${record.isFitForWork ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
-                      {record.isFitForWork ? 'Apto' : 'No apto'}
+                      {record.isFitForWork ? t.fit : t.notFit}
                     </span>
                   </div>
-                  <dl className="mt-4 space-y-2 text-sm text-slate-300">
-                    <div>
-                      <dt className="text-xs uppercase tracking-[0.2em] text-slate-500">Temperatura</dt>
-                      <dd className="mt-1">{record.temperature ?? 'N/A'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs uppercase tracking-[0.2em] text-slate-500">Sintomas</dt>
-                      <dd className="mt-1">{record.hasSymptoms ? record.symptoms ?? 'Reportados' : 'No'}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs uppercase tracking-[0.2em] text-slate-500">Heridas en manos</dt>
-                      <dd className="mt-1">{record.hasHandWounds ? record.handWoundsDesc ?? 'Si' : 'No'}</dd>
-                    </div>
-                  </dl>
                 </article>
               ))}
             </div>
@@ -261,4 +247,29 @@ function badgeClassName(status: string) {
   }
 
   return 'bg-rose-500/15 text-rose-300';
+}
+
+const translations = {
+  es: {
+    report: 'Reporte publico del lote', description: 'Evidencia digital de control pre-exportacion y trazabilidad sanitaria generada por Pristino.', lotData: 'Datos del lote', company: 'Empresa', species: 'Especie', weight: 'Peso', farm: 'Finca', destination: 'Destino', generated: 'Generado', notAvailable: 'No disponible', verification: 'Verificacion', verified: 'Documento verificado digitalmente.', pendingVerification: 'Documento pendiente de verificacion.', method: 'Metodo', pendingAnchor: 'Pendiente de anclaje', signature: 'Firma', inspection: 'Inspeccion', detected: 'Detectado', notDetected: 'No detectado', confidence: 'Confianza', lesions: 'Lesiones', metabisulfite: 'Metabisulfito', range: 'Rango', noInspection: 'No hay inspeccion disponible.', marketStatus: 'Semaforo por mercado', noObservations: 'Sin observaciones.', healthTrace: 'Trazabilidad sanitaria', noHealthRecords: 'No hay registros sanitarios cargados para este lote.', healthVerified: 'Control sanitario verificado', fit: 'Apto', notFit: 'No apto',
+  },
+  en: {
+    report: 'Public report for lot', description: 'Digital pre-export control and sanitary traceability evidence generated by Pristino.', lotData: 'Lot data', company: 'Company', species: 'Species', weight: 'Weight', farm: 'Farm', destination: 'Destination', generated: 'Generated', notAvailable: 'Not available', verification: 'Verification', verified: 'Document digitally verified.', pendingVerification: 'Document pending verification.', method: 'Method', pendingAnchor: 'Pending anchor', signature: 'Signature', inspection: 'Inspection', detected: 'Detected', notDetected: 'Not detected', confidence: 'Confidence', lesions: 'Lesions', metabisulfite: 'Metabisulfite', range: 'Range', noInspection: 'No inspection available.', marketStatus: 'Market status', noObservations: 'No observations.', healthTrace: 'Sanitary traceability', noHealthRecords: 'No sanitary records are available for this lot.', healthVerified: 'Sanitary control verified', fit: 'Fit', notFit: 'Not fit',
+  },
+  ja: {
+    report: 'ロット公開レポート', description: 'Pristino が生成した輸出前管理および衛生トレーサビリティのデジタル証拠です。', lotData: 'ロット情報', company: '会社', species: '品種', weight: '重量', farm: '養殖場', destination: '仕向地', generated: '作成日時', notAvailable: '利用不可', verification: '検証', verified: '文書はデジタル検証済みです。', pendingVerification: '文書は検証待ちです。', method: '方式', pendingAnchor: 'アンカー待ち', signature: '署名', inspection: '検査', detected: '検出', notDetected: '未検出', confidence: '信頼度', lesions: '病変', metabisulfite: 'メタ重亜硫酸塩', range: '範囲', noInspection: '検査情報がありません。', marketStatus: '市場別判定', noObservations: '特記事項なし。', healthTrace: '衛生トレーサビリティ', noHealthRecords: 'このロットには衛生記録がありません。', healthVerified: '衛生管理確認済み', fit: '適格', notFit: '不適格',
+  },
+  zh: {
+    report: '批次公开报告', description: '由 Pristino 生成的出口前控制和卫生追溯数字证明。', lotData: '批次数据', company: '公司', species: '品种', weight: '重量', farm: '养殖场', destination: '目的地', generated: '生成时间', notAvailable: '不可用', verification: '验证', verified: '文件已完成数字验证。', pendingVerification: '文件等待验证。', method: '方式', pendingAnchor: '等待锚定', signature: '签名', inspection: '检查', detected: '已检出', notDetected: '未检出', confidence: '置信度', lesions: '病变', metabisulfite: '焦亚硫酸盐', range: '范围', noInspection: '暂无检查结果。', marketStatus: '市场状态', noObservations: '无备注。', healthTrace: '卫生追溯', noHealthRecords: '该批次暂无卫生记录。', healthVerified: '卫生控制已验证', fit: '适岗', notFit: '不适岗',
+  },
+} as const;
+
+type SupportedLanguage = keyof typeof translations;
+
+function resolveLanguage(value: string | null): SupportedLanguage {
+  const language = value?.toLowerCase() ?? '';
+  if (language.startsWith('ja')) return 'ja';
+  if (language.startsWith('zh')) return 'zh';
+  if (language.startsWith('en')) return 'en';
+  return 'es';
 }

@@ -1,6 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Role } from '@prisma/client';
 import { createHmac } from 'crypto';
+import { JsonRpcProvider, Wallet } from 'ethers';
+import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -10,11 +18,12 @@ export class BlockchainService {
     private readonly configService: ConfigService,
   ) {}
 
-  async anchorReport(reportId: string) {
+  async anchorReport(reportId: string, requestUser: AuthenticatedUser) {
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
       include: {
         blockchainAnchor: true,
+        lot: true,
       },
     });
 
@@ -26,12 +35,31 @@ export class BlockchainService {
       return report.blockchainAnchor;
     }
 
-    const method =
-      this.configService.get<string>('BLOCKCHAIN_METHOD') ?? 'POESIG';
+    if (
+      requestUser.role !== Role.ADMIN &&
+      (!requestUser.companyId || requestUser.companyId !== report.lot.companyId)
+    ) {
+      throw new ForbiddenException(
+        'You cannot anchor reports from another company.',
+      );
+    }
+
+    const method = (
+      this.configService.get<string>('BLOCKCHAIN_METHOD') ?? 'POESIG'
+    ).toUpperCase();
+
+    if (method === 'POLYGON') {
+      return this.anchorOnPolygon(report.id, report.hash);
+    }
+
+    return this.anchorWithPoeSig(report.id, report.hash);
+  }
+
+  private async anchorWithPoeSig(reportId: string, hash: string) {
     const signedAt = new Date();
     const signedData = JSON.stringify({
-      method,
-      hash: report.hash,
+      method: 'POESIG',
+      hash,
       signedAt: signedAt.toISOString(),
     });
     const secret =
@@ -44,8 +72,8 @@ export class BlockchainService {
 
     const anchor = await this.prisma.blockchainAnchor.create({
       data: {
-        contentHash: report.hash,
-        method,
+        contentHash: hash,
+        method: 'POESIG',
         signature,
         signedData,
         anchoredAt: signedAt,
@@ -58,6 +86,53 @@ export class BlockchainService {
       data: {
         blockchainAnchorId: anchor.id,
       },
+    });
+
+    return anchor;
+  }
+
+  private async anchorOnPolygon(reportId: string, hash: string) {
+    const rpcUrl = this.configService.get<string>('POLYGON_RPC_URL');
+    const privateKey = this.configService.get<string>('POLYGON_PRIVATE_KEY');
+
+    if (!rpcUrl || !privateKey) {
+      throw new ServiceUnavailableException(
+        'Polygon RPC and wallet are not configured.',
+      );
+    }
+
+    const provider = new JsonRpcProvider(rpcUrl);
+    const wallet = new Wallet(privateKey, provider);
+    const transaction = await wallet.sendTransaction({
+      to: wallet.address,
+      value: 0,
+      data: `0x${hash}`,
+    });
+    const receipt = await transaction.wait(1);
+
+    if (!receipt) {
+      throw new ServiceUnavailableException(
+        'Polygon transaction was not confirmed.',
+      );
+    }
+
+    const explorer =
+      this.configService.get<string>('POLYGON_EXPLORER_URL') ??
+      'https://polygonscan.com/tx';
+    const anchor = await this.prisma.blockchainAnchor.create({
+      data: {
+        contentHash: hash,
+        method: 'POLYGON',
+        txHash: transaction.hash,
+        txUrl: `${explorer}/${transaction.hash}`,
+        anchoredAt: new Date(),
+        confirmedAt: new Date(),
+      },
+    });
+
+    await this.prisma.report.update({
+      where: { id: reportId },
+      data: { blockchainAnchorId: anchor.id },
     });
 
     return anchor;
@@ -83,7 +158,10 @@ export class BlockchainService {
 
     return {
       ...anchor,
-      isSignatureValid: this.verifyAnchor(anchor.signature, anchor.signedData),
+      isVerified:
+        anchor.method === 'POLYGON'
+          ? Boolean(anchor.txHash && anchor.confirmedAt)
+          : this.verifyAnchor(anchor.signature, anchor.signedData),
     };
   }
 

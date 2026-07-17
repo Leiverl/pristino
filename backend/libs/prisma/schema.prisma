@@ -44,6 +44,21 @@ model User {
   workerHealthChecks     WorkerHealthRecord[]  @relation("WorkerHealthWorker")
   recordedHealthChecks   WorkerHealthRecord[]  @relation("WorkerHealthRecordedBy")
   generatedReports       Report[]              @relation("ReportGeneratedBy")
+  authSessions           AuthSession[]
+}
+
+model AuthSession {
+  id               String   @id @default(cuid())
+  userId           String
+  refreshTokenHash String   @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 enum ShrimpSpecies {
