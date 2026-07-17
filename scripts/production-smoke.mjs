@@ -313,7 +313,7 @@ async function cleanup() {
   try {
     if (objectKeys.size) {
       const response = await fetch(
-        `${process.env.SUPABASE_URL.replace(/\/+$/, '')}/storage/v1/object/${encodeURIComponent(process.env.SUPABASE_STORAGE_BUCKET)}`,
+        `${new URL(process.env.SUPABASE_URL).origin}/storage/v1/object/${encodeURIComponent(process.env.SUPABASE_STORAGE_BUCKET)}`,
         {
           method: 'DELETE',
           headers: {

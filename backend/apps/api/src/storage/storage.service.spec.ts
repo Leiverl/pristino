@@ -4,7 +4,7 @@ import { StorageService } from './storage.service';
 
 describe('StorageService', () => {
   const values: Record<string, string> = {
-    SUPABASE_URL: 'https://project.supabase.co/',
+    SUPABASE_URL: 'https://project.supabase.co/rest/v1/',
     SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
     SUPABASE_STORAGE_BUCKET: 'private-files',
   };

@@ -146,9 +146,15 @@ export class StorageService {
   }
 
   private getSupabaseConfig() {
-    const url = this.configService
-      .get<string>('SUPABASE_URL')
-      ?.replace(/\/+$/, '');
+    const configuredUrl = this.configService.get<string>('SUPABASE_URL');
+    let url: string | undefined;
+    if (configuredUrl) {
+      try {
+        url = new URL(configuredUrl).origin;
+      } catch {
+        throw new InternalServerErrorException('SUPABASE_URL is invalid.');
+      }
+    }
     const key = this.configService.get<string>('SUPABASE_SERVICE_ROLE_KEY');
 
     if (!url || !key) {
