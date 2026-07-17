@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  taxId     String   @unique
+  country   String   @default("EC")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users User[]
+  lots  Lot[]
+}
+
+enum Role {
+  ADMIN
+  SUPERVISOR
+  IMPORTER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(SUPERVISOR)
+  companyId    String?
+  phone        String?
+  isActive     Boolean  @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company                Company?              @relation(fields: [companyId], references: [id])
+  inspectionsConducted   Inspection[]          @relation("InspectionConductedBy")
+  workerHealthChecks     WorkerHealthRecord[]  @relation("WorkerHealthWorker")
+  recordedHealthChecks   WorkerHealthRecord[]  @relation("WorkerHealthRecordedBy")
+  generatedReports       Report[]              @relation("ReportGeneratedBy")
+}
+
+enum ShrimpSpecies {
+  VANNAMEI
+  MONODON
+  OTHER
+}
+
+enum LotStatus {
+  PENDING
+  INSPECTED
+  REPORTED
+  EXPORTED
+  REJECTED
+}
+
+model Lot {
+  id              String        @id @default(cuid())
+  batchCode       String        @unique
+  companyId       String
+  species         ShrimpSpecies @default(VANNAMEI)
+  weightKg        Float
+  originFarm      String?
+  harvestDate     DateTime?
+  containerId     String?
+  destinationPort String?
+  status          LotStatus     @default(PENDING)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  company             Company             @relation(fields: [companyId], references: [id])
+  photos              Photo[]
+  inspections         Inspection[]
+  lotMarketStatuses   LotMarketStatus[]
+  reports             Report[]
+  workerHealthRecords WorkerHealthRecord[]
+}
+
+model Photo {
+  id            String   @id @default(cuid())
+  lotId         String
+  filePath      String
+  thumbnailPath String?
+  metadata      Json?
+  takenAt       DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  lot         Lot          @relation(fields: [lotId], references: [id])
+  inspections Inspection[]
+}
+
+enum InspectionStatus {
+  COMPLETED
+  FAILED
+  PENDING_LAB_CONFIRMATION
+}
+
+model Inspection {
+  id                         String           @id @default(cuid())
+  lotId                      String
+  photoId                    String
+  conductedById              String
+  status                     InspectionStatus @default(COMPLETED)
+  wssvDetected               Boolean?
+  wssvConfidence             Float?
+  wssvLesionCount            Int?
+  wssvModelVersion           String?
+  metabisulfiteEstimated     Float?
+  metabisulfiteMin           Float?
+  metabisulfiteMax           Float?
+  metabisulfiteModelVersion  String?
+  labConfirmed               Boolean?         @default(false)
+  labMetabisulfite           Float?
+  labWssvResult              Boolean?
+  labReportRef               String?
+  labConfirmedAt             DateTime?
+  conductedAt                DateTime         @default(now())
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
+
+  lot               Lot              @relation(fields: [lotId], references: [id])
+  photo             Photo            @relation(fields: [photoId], references: [id])
+  conductedBy       User             @relation("InspectionConductedBy", fields: [conductedById], references: [id])
+  lotMarketStatuses LotMarketStatus[]
+
+  @@index([lotId])
+  @@index([photoId])
+  @@index([conductedById])
+}
+
+enum Market {
+  CHINA
+  EU
+  USA
+  JAPAN
+}
+
+model MarketRule {
+  id                    String   @id @default(cuid())
+  market                Market   @unique
+  name                  String
+  maxMetabisulfitePpm   Float?
+  wssvRequired          Boolean  @default(true)
+  wssvTolerance         String?
+  notes                 String?
+  isActive              Boolean  @default(true)
+  updatedBy             String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+enum TrafficLight {
+  RED
+  YELLOW
+  GREEN
+}
+
+model LotMarketStatus {
+  id           String       @id @default(cuid())
+  lotId        String
+  market       Market
+  trafficLight TrafficLight
+  reason       String?
+  inspectionId String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  lot        Lot         @relation(fields: [lotId], references: [id])
+  inspection Inspection? @relation(fields: [inspectionId], references: [id])
+
+  @@unique([lotId, market], name: "lotId_market")
+}
+
+model Report {
+  id                 String   @id @default(cuid())
+  lotId              String
+  reportUrl          String?
+  qrData             String
+  qrImageUrl         String?
+  hash               String
+  blockchainAnchorId String?
+  generatedById      String
+  generatedAt        DateTime @default(now())
+  createdAt          DateTime @default(now())
+
+  lot              Lot               @relation(fields: [lotId], references: [id])
+  blockchainAnchor BlockchainAnchor? @relation(fields: [blockchainAnchorId], references: [id])
+  generatedBy      User              @relation("ReportGeneratedBy", fields: [generatedById], references: [id])
+
+  @@index([lotId])
+  @@index([generatedById])
+}
+
+model WorkerHealthRecord {
+  id             String   @id @default(cuid())
+  lotId          String
+  workerId       String
+  temperature    Float?
+  hasSymptoms    Boolean
+  symptoms       String?
+  hasHandWounds  Boolean
+  handWoundsDesc String?
+  isFitForWork   Boolean
+  recordedById   String
+  recordedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  lot        Lot  @relation(fields: [lotId], references: [id])
+  worker     User @relation("WorkerHealthWorker", fields: [workerId], references: [id])
+  recordedBy User @relation("WorkerHealthRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([lotId])
+  @@index([workerId])
+  @@index([recordedById])
+}
+
+model BlockchainAnchor {
+  id          String   @id @default(cuid())
+  contentHash String   @unique
+  method      String
+  txHash      String?
+  txUrl       String?
+  signature   String?
+  signedData  String?
+  anchoredAt  DateTime @default(now())
+  confirmedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  reports Report[]
+
+  @@index([method])
+}

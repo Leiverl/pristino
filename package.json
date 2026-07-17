@@ -1,0 +1,30 @@
+{
+  "name": "pristino",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.12.1",
+  "workspaces": [
+    "apps/*",
+    "backend/apps/*",
+    "backend/libs/*"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "build:api": "npm run build --workspace @pristino/api",
+    "start:api": "npm run start:prod --workspace @pristino/api",
+    "dev:api": "npm run start:dev --workspace @pristino/api",
+    "dev:worker": "npm run start:dev --workspace @pristino/worker",
+    "dev:dashboard": "npm run dev --workspace @pristino/dashboard",
+    "dev:mobile": "npm run start --workspace @pristino/mobile",
+    "prisma:validate": "npm run validate --workspace @pristino/prisma",
+    "prisma:generate": "npm run generate --workspace @pristino/prisma",
+    "prisma:push": "npm run db:push --workspace @pristino/prisma"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.8"
+  }
+}

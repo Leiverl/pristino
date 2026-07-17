@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pristino-postgres
+    environment:
+      POSTGRES_DB: pristino
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pristino-postgres-data:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: ./backend/apps/api
+    container_name: pristino-api
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/pristino
+      API_PORT: 3001
+      PORT: 3001
+    ports:
+      - "3001:3001"
+
+  worker:
+    build:
+      context: ./backend/apps/worker
+    container_name: pristino-worker
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/pristino
+      WORKER_PORT: 3002
+      PORT: 3002
+    ports:
+      - "3002:3002"
+
+  dashboard:
+    build:
+      context: ./apps/dashboard
+    container_name: pristino-dashboard
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_URL: http://api:3001
+    ports:
+      - "3000:3000"
+
+volumes:
+  pristino-postgres-data:
