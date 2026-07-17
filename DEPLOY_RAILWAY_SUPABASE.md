@@ -127,3 +127,7 @@ Para desplegar el worker en Railway, configurar el config path:
 ```text
 /railway-worker.json
 ```
+
+El worker productivo usa una sola replica y requiere `DATABASE_URL`,
+`DIRECT_URL` y `NIXPACKS_NODE_VERSION=24`. Su readiness comprueba la tabla
+`AuthSession` y expone el estado de la ultima limpieza.

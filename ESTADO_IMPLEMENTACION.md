@@ -9,15 +9,18 @@ Actualizado: julio de 2026.
 - JWT de acceso, refresh rotativo, principal canonico contra base de datos y roles.
 - Empresas, usuarios, lotes, fotos, inspecciones y reglas de mercado.
 - Semaforo conservador con precedencia de laboratorio y procedencia de evidencia.
+- Reglas sin fuente/version regulatoria verificada quedan en amarillo.
 - Confirmacion de laboratorio y webhook HMAC con timestamp, nonce e idempotencia.
+- Procedencia firmada de laboratorio separada de entradas manuales no verificadas.
 - PDF, QR, snapshot inmutable, hash del PDF y visor publico.
+- Disclaimer cientifico versionado en snapshot, PDF y visor ES/EN/JA/ZH.
 - Trazabilidad sanitaria privada y resumen publico anonimizado.
 - PoESig Ed25519 verificable con clave publica y anclaje Polygon configurable.
 - Supabase PostgreSQL con esquema y reglas iniciales.
 - Supabase Storage privado con URLs firmadas y verificacion de configuracion.
 - Dashboard administrativo.
 - Mobile Expo con camara, subida multipart y cola SQLite offline.
-- Worker de mantenimiento de sesiones.
+- Worker de mantenimiento desplegado con readiness y limpieza observable.
 - Pipeline reproducible para WSSV y metabisulfito.
 - CI en GitHub Actions.
 - Configuracion Railway.
@@ -57,12 +60,23 @@ La configuracion privada del bucket se versiona en
 `backend/libs/prisma/migrations/20260717001000_private_storage_bucket/migration.sql`
 y tambien fue aplicada a Supabase.
 
+La migracion baseline `20260716000000_baseline` permite reconstruir el esquema
+desde cero. `npm run prisma:verify:fresh` fue ejecutado correctamente contra un
+esquema temporal aislado y confirmo cero diferencias con Prisma.
+
 Los reportes anteriores sin `snapshot` y `pdfHash` quedan marcados como legado
 no verificable; no se reconstruyen con datos vivos.
 
 ### Railway
 
-El API está publicado en `https://pristino-production.up.railway.app`. El dashboard está publicado en `https://pristino-dashboard.vercel.app`. El worker queda pendiente y `railway-worker.json` define su build, start y healthcheck.
+El API esta publicado en `https://pristino-production.up.railway.app`, el
+dashboard en `https://pristino-dashboard.vercel.app` y el worker en
+`https://pristino-worker-production.up.railway.app`.
+
+El smoke E2E de produccion valida Storage privado, procedencia, idempotencia,
+webhook firmado, ausencia de verde con reglas no verificadas, snapshots,
+hashes PDF, PoESig y visor publico. La limpieza posterior deja cero entidades
+de prueba.
 
 ### Polygon
 
