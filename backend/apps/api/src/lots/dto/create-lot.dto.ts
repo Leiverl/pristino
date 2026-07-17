@@ -5,6 +5,7 @@ import {
   IsEnum,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   MinLength,
 } from 'class-validator';
@@ -23,6 +24,7 @@ export class CreateLotDto {
 
   @Type(() => Number)
   @IsNumber()
+  @IsPositive()
   weightKg!: number;
 
   @IsOptional()

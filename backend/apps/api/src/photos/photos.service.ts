@@ -3,12 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Role } from '@prisma/client';
+import { Role } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { CreatePhotoDto } from './dto/create-photo.dto';
 
 @Injectable()
 export class PhotosService {
@@ -36,40 +35,26 @@ export class PhotosService {
       file.mimetype,
     );
 
-    return this.prisma.photo.create({
-      data: {
-        lotId,
-        filePath,
-        metadata: {
-          originalName: file.originalname,
-          size: file.size,
-          mimeType: file.mimetype,
+    try {
+      return await this.prisma.photo.create({
+        data: {
+          lotId,
+          filePath,
+          metadata: {
+            originalName: file.originalname,
+            size: file.size,
+            mimeType: file.mimetype,
+          },
         },
-      },
-    });
-  }
-
-  async create(
-    lotId: string,
-    dto: CreatePhotoDto,
-    requestUser: AuthenticatedUser,
-  ) {
-    const lot = await this.prisma.lot.findUnique({ where: { id: lotId } });
-    if (!lot) {
-      throw new NotFoundException('Lot not found.');
+      });
+    } catch (error) {
+      try {
+        await this.storage.remove(filePath);
+      } catch {
+        // Keep the database failure as the primary error; cleanup is best effort.
+      }
+      throw error;
     }
-
-    this.assertCanAccessCompany(lot.companyId, requestUser);
-
-    return this.prisma.photo.create({
-      data: {
-        lotId,
-        filePath: dto.filePath,
-        thumbnailPath: dto.thumbnailPath,
-        metadata: dto.metadata as Prisma.InputJsonValue | undefined,
-        takenAt: dto.takenAt ? new Date(dto.takenAt) : undefined,
-      },
-    });
   }
 
   async listByLot(lotId: string, requestUser: AuthenticatedUser) {
@@ -80,10 +65,12 @@ export class PhotosService {
 
     this.assertCanAccessCompany(lot.companyId, requestUser);
 
-    return this.prisma.photo.findMany({
+    const photos = await this.prisma.photo.findMany({
       where: { lotId },
       orderBy: { takenAt: 'desc' },
     });
+
+    return Promise.all(photos.map((photo) => this.withSignedPaths(photo)));
   }
 
   async findOne(id: string, requestUser: AuthenticatedUser) {
@@ -97,7 +84,20 @@ export class PhotosService {
     }
 
     this.assertCanAccessCompany(photo.lot.companyId, requestUser);
-    return photo;
+    return this.withSignedPaths(photo);
+  }
+
+  private async withSignedPaths<
+    T extends { filePath: string; thumbnailPath: string | null },
+  >(photo: T): Promise<T> {
+    const [filePath, thumbnailPath] = await Promise.all([
+      this.storage.createSignedUrl(photo.filePath),
+      photo.thumbnailPath
+        ? this.storage.createSignedUrl(photo.thumbnailPath)
+        : Promise.resolve(null),
+    ]);
+
+    return { ...photo, filePath, thumbnailPath };
   }
 
   private assertCanAccessCompany(

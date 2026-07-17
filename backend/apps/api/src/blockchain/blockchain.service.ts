@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -6,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Role } from '@prisma/client';
-import { createHmac } from 'crypto';
+import {
+  createHash,
+  sign as signPayload,
+  verify as verifySignature,
+} from 'crypto';
 import { JsonRpcProvider, Wallet } from 'ethers';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,10 +36,6 @@ export class BlockchainService {
       throw new NotFoundException('Report not found.');
     }
 
-    if (report.blockchainAnchor) {
-      return report.blockchainAnchor;
-    }
-
     if (
       requestUser.role !== Role.ADMIN &&
       (!requestUser.companyId || requestUser.companyId !== report.lot.companyId)
@@ -44,15 +45,38 @@ export class BlockchainService {
       );
     }
 
+    if (!report.snapshot || !report.pdfHash) {
+      throw new ConflictException(
+        'Only reports with an immutable snapshot and PDF hash can be anchored.',
+      );
+    }
+
+    if (report.supersededAt) {
+      throw new ConflictException('Superseded reports cannot be anchored.');
+    }
+
+    const contentHash = createHash('sha256')
+      .update(`${report.hash}:${report.pdfHash}`)
+      .digest('hex');
+
+    if (report.blockchainAnchor) {
+      if (report.blockchainAnchor.contentHash !== contentHash) {
+        throw new ConflictException(
+          'Existing anchor does not match the immutable report content.',
+        );
+      }
+      return report.blockchainAnchor;
+    }
+
     const method = (
       this.configService.get<string>('BLOCKCHAIN_METHOD') ?? 'POESIG'
     ).toUpperCase();
 
     if (method === 'POLYGON') {
-      return this.anchorOnPolygon(report.id, report.hash);
+      return this.anchorOnPolygon(report.id, contentHash);
     }
 
-    return this.anchorWithPoeSig(report.id, report.hash);
+    return this.anchorWithPoeSig(report.id, contentHash);
   }
 
   private async anchorWithPoeSig(reportId: string, hash: string) {
@@ -62,13 +86,37 @@ export class BlockchainService {
       hash,
       signedAt: signedAt.toISOString(),
     });
-    const secret =
-      this.configService.get<string>('BLOCKCHAIN_PRIVATE_KEY') ??
-      this.configService.get<string>('JWT_SECRET') ??
-      'pristino-local-poesig';
-    const signature = createHmac('sha256', secret)
-      .update(signedData)
-      .digest('hex');
+    const privateKey = this.configService.get<string>(
+      'POESIG_PRIVATE_KEY_BASE64',
+    );
+    const publicKey = this.configService.get<string>(
+      'POESIG_PUBLIC_KEY_BASE64',
+    );
+    if (!privateKey || !publicKey) {
+      throw new ServiceUnavailableException(
+        'PoESig Ed25519 keys are not configured.',
+      );
+    }
+    let signature: string;
+    try {
+      signature = signPayload(
+        null,
+        Buffer.from(signedData),
+        decodeKey(privateKey),
+      ).toString('base64');
+      if (
+        !verifySignature(
+          null,
+          Buffer.from(signedData),
+          decodeKey(publicKey),
+          Buffer.from(signature, 'base64'),
+        )
+      ) {
+        throw new Error('PoESig key pair does not match.');
+      }
+    } catch {
+      throw new ServiceUnavailableException('PoESig key pair is invalid.');
+    }
 
     const anchor = await this.prisma.blockchainAnchor.create({
       data: {
@@ -76,6 +124,7 @@ export class BlockchainService {
         method: 'POESIG',
         signature,
         signedData,
+        publicKey,
         anchoredAt: signedAt,
         confirmedAt: signedAt,
       },
@@ -138,7 +187,7 @@ export class BlockchainService {
     return anchor;
   }
 
-  async findAnchor(id: string) {
+  async findAnchor(id: string, requestUser: AuthenticatedUser) {
     const anchor = await this.prisma.blockchainAnchor.findUnique({
       where: { id },
       include: {
@@ -147,6 +196,7 @@ export class BlockchainService {
             id: true,
             lotId: true,
             hash: true,
+            lot: { select: { companyId: true } },
           },
         },
       },
@@ -156,28 +206,57 @@ export class BlockchainService {
       throw new NotFoundException('Anchor not found.');
     }
 
+    if (
+      requestUser.role !== Role.ADMIN &&
+      !anchor.reports.some(
+        (report) => report.lot.companyId === requestUser.companyId,
+      )
+    ) {
+      throw new ForbiddenException(
+        'You cannot access anchors from another company.',
+      );
+    }
+
     return {
       ...anchor,
+      reports: anchor.reports.map((report) => ({
+        id: report.id,
+        lotId: report.lotId,
+        hash: report.hash,
+      })),
       isVerified:
         anchor.method === 'POLYGON'
           ? Boolean(anchor.txHash && anchor.confirmedAt)
-          : this.verifyAnchor(anchor.signature, anchor.signedData),
+          : this.verifyAnchor(
+              anchor.signature,
+              anchor.signedData,
+              anchor.publicKey,
+            ),
     };
   }
 
-  private verifyAnchor(signature: string | null, signedData: string | null) {
-    if (!signature || !signedData) {
+  private verifyAnchor(
+    signature: string | null,
+    signedData: string | null,
+    publicKey: string | null,
+  ) {
+    if (!signature || !signedData || !publicKey) {
       return false;
     }
 
-    const secret =
-      this.configService.get<string>('BLOCKCHAIN_PRIVATE_KEY') ??
-      this.configService.get<string>('JWT_SECRET') ??
-      'pristino-local-poesig';
-
-    const expected = createHmac('sha256', secret)
-      .update(signedData)
-      .digest('hex');
-    return expected === signature;
+    try {
+      return verifySignature(
+        null,
+        Buffer.from(signedData),
+        decodeKey(publicKey),
+        Buffer.from(signature, 'base64'),
+      );
+    } catch {
+      return false;
+    }
   }
+}
+
+function decodeKey(value: string) {
+  return Buffer.from(value, 'base64').toString('utf8');
 }

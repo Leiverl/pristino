@@ -7,7 +7,9 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { CreateLotDto } from './dto/create-lot.dto';
 import { ListLotsQueryDto } from './dto/list-lots-query.dto';
@@ -31,11 +33,13 @@ export class LotsController {
     return this.lotsService.findOne(id, user);
   }
 
+  @Roles(Role.ADMIN, Role.SUPERVISOR)
   @Post()
   create(@Body() dto: CreateLotDto, @CurrentUser() user: AuthenticatedUser) {
     return this.lotsService.create(dto, user);
   }
 
+  @Roles(Role.ADMIN, Role.SUPERVISOR)
   @Patch(':id')
   update(
     @Param('id') id: string,

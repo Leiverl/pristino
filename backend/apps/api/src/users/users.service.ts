@@ -81,6 +81,10 @@ export class UsersService {
   }
 
   async update(id: string, dto: UpdateUserDto, requestUser: AuthenticatedUser) {
+    if (requestUser.role !== Role.ADMIN) {
+      throw new ForbiddenException('Only admins can update users.');
+    }
+
     const existing = await this.prisma.user.findUnique({ where: { id } });
 
     if (!existing) {
@@ -95,17 +99,6 @@ export class UsersService {
       });
       if (duplicate) {
         throw new ConflictException('Email already in use.');
-      }
-    }
-
-    if (requestUser.role !== Role.ADMIN) {
-      if (dto.role && dto.role !== existing.role) {
-        throw new ForbiddenException('Only admins can change user roles.');
-      }
-      if (dto.companyId !== undefined && dto.companyId !== existing.companyId) {
-        throw new ForbiddenException(
-          'Only admins can change company assignments.',
-        );
       }
     }
 

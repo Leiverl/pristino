@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
 import { hash, compare } from 'bcryptjs';
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { stripPasswordHash } from '../users/user-response.util';
 import { LoginDto } from './dto/login.dto';
@@ -23,7 +23,17 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, bootstrapSecret?: string) {
+    const expectedBootstrapSecret =
+      this.configService.get<string>('BOOTSTRAP_SECRET');
+    if (
+      !expectedBootstrapSecret ||
+      !bootstrapSecret ||
+      !safeEqual(bootstrapSecret, expectedBootstrapSecret)
+    ) {
+      throw new ForbiddenException('Bootstrap registration is not available.');
+    }
+
     const existingUser = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase() },
     });
@@ -138,10 +148,17 @@ export class AuthService {
       throw new UnauthorizedException('Refresh session is no longer valid.');
     }
 
-    await this.prisma.authSession.update({
-      where: { id: session.id },
+    const consumed = await this.prisma.authSession.updateMany({
+      where: {
+        id: session.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
       data: { revokedAt: new Date() },
     });
+    if (consumed.count !== 1) {
+      throw new UnauthorizedException('Refresh session is no longer valid.');
+    }
 
     return this.createAuthResponse(session.user);
   }
@@ -224,4 +241,13 @@ export class AuthService {
   private hashToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
   }
+}
+
+function safeEqual(value: string, expected: string) {
+  const valueBuffer = Buffer.from(value);
+  const expectedBuffer = Buffer.from(expected);
+  return (
+    valueBuffer.length === expectedBuffer.length &&
+    timingSafeEqual(valueBuffer, expectedBuffer)
+  );
 }

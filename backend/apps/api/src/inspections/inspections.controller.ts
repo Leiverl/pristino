@@ -7,7 +7,9 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { Role } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { CreateInspectionDto } from './dto/create-inspection.dto';
 import { ListInspectionsQueryDto } from './dto/list-inspections-query.dto';
@@ -26,6 +28,7 @@ export class InspectionsController {
     return this.inspectionsService.findAll(query, user);
   }
 
+  @Roles(Role.ADMIN, Role.SUPERVISOR)
   @Post()
   create(
     @Body() dto: CreateInspectionDto,
@@ -39,6 +42,7 @@ export class InspectionsController {
     return this.inspectionsService.findOne(id, user);
   }
 
+  @Roles(Role.ADMIN, Role.SUPERVISOR)
   @Patch(':id/lab-confirmation')
   updateLabConfirmation(
     @Param('id') id: string,

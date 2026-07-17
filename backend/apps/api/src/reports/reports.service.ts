@@ -1,16 +1,71 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Role } from '@prisma/client';
-import { createHash, createHmac } from 'crypto';
+import { createHash, randomUUID, verify as verifySignature } from 'crypto';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
+import { SemaphoreService } from '../semaphore/semaphore.service';
 import { StorageService } from '../storage/storage.service';
+
+type ReportSnapshot = {
+  version: 2;
+  generatedAt: string;
+  lot: {
+    id: string;
+    batchCode: string;
+    species: string;
+    weightKg: number;
+    originFarm: string | null;
+    destinationPort: string | null;
+  };
+  company: { id: string; name: string; taxId: string };
+  inspection: {
+    id: string;
+    status: string;
+    source: string;
+    wssvDetected: boolean | null;
+    wssvConfidence: number | null;
+    wssvLesionCount: number | null;
+    wssvModelVersion: string | null;
+    metabisulfiteEstimated: number | null;
+    metabisulfiteMin: number | null;
+    metabisulfiteMax: number | null;
+    metabisulfiteModelVersion: string | null;
+    labConfirmed: boolean | null;
+    labWssvResult: boolean | null;
+    labMetabisulfite: number | null;
+    labReportRef: string | null;
+    labConfirmedAt: string | null;
+    effectiveWssv: boolean | null;
+    effectiveWssvSource: 'LABORATORY' | 'SCREENING';
+    effectiveMetabisulfite: number | null;
+    effectiveMetabisulfiteSource: 'LABORATORY' | 'SCREENING';
+  };
+  markets: Array<{
+    market: string;
+    trafficLight: string;
+    reason: string | null;
+    rule: {
+      regulatoryVersion: string;
+      sourceUrl: string | null;
+      effectiveAt: string | null;
+      maxMetabisulfitePpm: number | null;
+      wssvRequired: boolean;
+    } | null;
+  }>;
+  workerHealthRecords: Array<{
+    id: string;
+    isFitForWork: boolean;
+    recordedAt: string;
+  }>;
+};
 
 @Injectable()
 export class ReportsService {
@@ -18,36 +73,58 @@ export class ReportsService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly storage: StorageService,
+    private readonly semaphoreService: SemaphoreService,
   ) {}
 
   async createForLot(lotId: string, requestUser: AuthenticatedUser) {
-    const lot = await this.prisma.lot.findUnique({
+    const accessLot = await this.prisma.lot.findUnique({
       where: { id: lotId },
       include: {
-        company: true,
         inspections: {
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ conductedAt: 'desc' }, { createdAt: 'desc' }],
           take: 1,
         },
-        lotMarketStatuses: {
-          orderBy: { market: 'asc' },
-        },
-        workerHealthRecords: true,
       },
     });
-
-    if (!lot) {
+    if (!accessLot) {
       throw new NotFoundException('Lot not found.');
     }
+    this.assertCanAccessCompany(accessLot.companyId, requestUser);
 
-    this.assertCanAccessCompany(lot.companyId, requestUser);
-
-    const latestInspection = lot.inspections[0];
+    const latestInspection = accessLot.inspections[0];
     if (!latestInspection) {
       throw new NotFoundException('Lot does not have inspections yet.');
     }
+    await this.semaphoreService.recalculateForInspection(latestInspection.id);
 
-    const reportPayload = {
+    const [lot, rules] = await Promise.all([
+      this.prisma.lot.findUnique({
+        where: { id: lotId },
+        include: {
+          company: true,
+          inspections: {
+            orderBy: [{ conductedAt: 'desc' }, { createdAt: 'desc' }],
+            take: 1,
+          },
+          lotMarketStatuses: { orderBy: { market: 'asc' } },
+          workerHealthRecords: { orderBy: { recordedAt: 'asc' } },
+        },
+      }),
+      this.prisma.marketRule.findMany(),
+    ]);
+    if (!lot || !lot.inspections[0]) {
+      throw new NotFoundException('Lot inspection data is unavailable.');
+    }
+
+    const inspection = lot.inspections[0];
+    const hasLabWssv =
+      inspection.labConfirmed === true && inspection.labWssvResult !== null;
+    const hasLabMetabisulfite =
+      inspection.labConfirmed === true && inspection.labMetabisulfite !== null;
+    const generatedAt = new Date();
+    const snapshot: ReportSnapshot = {
+      version: 2,
+      generatedAt: generatedAt.toISOString(),
       lot: {
         id: lot.id,
         batchCode: lot.batchCode,
@@ -62,195 +139,263 @@ export class ReportsService {
         taxId: lot.company.taxId,
       },
       inspection: {
-        id: latestInspection.id,
-        status: latestInspection.status,
-        wssvDetected: latestInspection.wssvDetected,
-        wssvConfidence: latestInspection.wssvConfidence,
-        wssvLesionCount: latestInspection.wssvLesionCount,
-        metabisulfiteEstimated: latestInspection.metabisulfiteEstimated,
-        metabisulfiteMin: latestInspection.metabisulfiteMin,
-        metabisulfiteMax: latestInspection.metabisulfiteMax,
+        id: inspection.id,
+        status: inspection.status,
+        source: inspection.source,
+        wssvDetected: inspection.wssvDetected,
+        wssvConfidence: inspection.wssvConfidence,
+        wssvLesionCount: inspection.wssvLesionCount,
+        wssvModelVersion: inspection.wssvModelVersion,
+        metabisulfiteEstimated: inspection.metabisulfiteEstimated,
+        metabisulfiteMin: inspection.metabisulfiteMin,
+        metabisulfiteMax: inspection.metabisulfiteMax,
+        metabisulfiteModelVersion: inspection.metabisulfiteModelVersion,
+        labConfirmed: inspection.labConfirmed,
+        labWssvResult: inspection.labWssvResult,
+        labMetabisulfite: inspection.labMetabisulfite,
+        labReportRef: inspection.labReportRef,
+        labConfirmedAt: inspection.labConfirmedAt?.toISOString() ?? null,
+        effectiveWssv: hasLabWssv
+          ? inspection.labWssvResult
+          : inspection.wssvDetected,
+        effectiveWssvSource: hasLabWssv ? 'LABORATORY' : 'SCREENING',
+        effectiveMetabisulfite: hasLabMetabisulfite
+          ? inspection.labMetabisulfite
+          : inspection.metabisulfiteEstimated,
+        effectiveMetabisulfiteSource: hasLabMetabisulfite
+          ? 'LABORATORY'
+          : 'SCREENING',
       },
-      markets: lot.lotMarketStatuses,
+      markets: lot.lotMarketStatuses.map((status) => {
+        const rule = rules.find(
+          (candidate) => candidate.market === status.market,
+        );
+        return {
+          market: status.market,
+          trafficLight: status.trafficLight,
+          reason: status.reason,
+          rule: rule
+            ? {
+                regulatoryVersion: rule.regulatoryVersion,
+                sourceUrl: rule.sourceUrl,
+                effectiveAt: rule.effectiveAt?.toISOString() ?? null,
+                maxMetabisulfitePpm: rule.maxMetabisulfitePpm,
+                wssvRequired: rule.wssvRequired,
+              }
+            : null,
+        };
+      }),
       workerHealthRecords: lot.workerHealthRecords.map((record) => ({
-        temperature: record.temperature,
-        hasSymptoms: record.hasSymptoms,
-        hasHandWounds: record.hasHandWounds,
+        id: record.id,
         isFitForWork: record.isFitForWork,
-        recordedAt: record.recordedAt,
+        recordedAt: record.recordedAt.toISOString(),
       })),
-      generatedAt: new Date().toISOString(),
     };
 
-    const hash = createHash('sha256')
-      .update(JSON.stringify(reportPayload))
-      .digest('hex');
-
+    const hash = sha256(JSON.stringify(snapshot));
     const publicReportBaseUrl = (
       this.configService.get<string>('PUBLIC_REPORT_BASE_URL') ??
       'http://localhost:3000/public/report'
     ).replace(/\/+$/, '');
     const publicReportUrl = `${publicReportBaseUrl}/${hash}`;
-
     const qrData = JSON.stringify({
-      v: 1,
-      lotId: lot.id,
-      batchCode: lot.batchCode,
-      company: lot.company.name,
-      generatedAt: reportPayload.generatedAt,
+      v: 2,
+      hash,
+      generatedAt: snapshot.generatedAt,
       url: publicReportUrl,
     });
-
     const qrImageUrl = await QRCode.toDataURL(qrData);
-
-    let report = await this.prisma.report.create({
-      data: {
-        lotId,
-        generatedById: requestUser.sub,
-        hash,
-        qrData,
-        qrImageUrl,
-      },
-    });
-
-    const pdf = await this.createPdf(reportPayload, qrImageUrl, hash);
+    const pdf = await this.createPdf(snapshot, qrImageUrl, hash);
+    const pdfHash = sha256(pdf);
+    const reportId = randomUUID();
+    const objectKey = `reports/${lot.id}/${reportId}.pdf`;
     const reportUrl = await this.storage.upload(
-      `reports/${lot.id}/${report.id}.pdf`,
+      objectKey,
       pdf,
       'application/pdf',
     );
-    report = await this.prisma.report.update({
-      where: { id: report.id },
-      data: { reportUrl },
-    });
 
-    await this.prisma.lot.update({
-      where: { id: lotId },
-      data: { status: 'REPORTED' },
-    });
+    try {
+      const report = await this.prisma.$transaction(async (tx) => {
+        await tx.report.updateMany({
+          where: { lotId, supersededAt: null },
+          data: { supersededAt: generatedAt },
+        });
+        const created = await tx.report.create({
+          data: {
+            id: reportId,
+            lotId,
+            generatedById: requestUser.sub,
+            generatedAt,
+            hash,
+            pdfHash,
+            snapshot: snapshot,
+            qrData,
+            qrImageUrl,
+            reportUrl,
+          },
+        });
+        await tx.lot.update({
+          where: { id: lotId },
+          data: { status: 'REPORTED' },
+        });
+        return created;
+      });
 
-    return {
-      ...report,
-      publicReportUrl,
-      summary: reportPayload,
-    };
+      return {
+        ...report,
+        reportUrl: await this.storage.createSignedUrl(reportUrl),
+        publicReportUrl,
+        summary: snapshot,
+      };
+    } catch (error) {
+      await this.storage.remove(reportUrl).catch(() => undefined);
+      throw error;
+    }
   }
 
   async findOne(id: string, requestUser: AuthenticatedUser) {
     const report = await this.prisma.report.findUnique({
       where: { id },
-      include: {
-        blockchainAnchor: true,
-        lot: {
-          include: {
-            company: true,
-            lotMarketStatuses: true,
-            workerHealthRecords: {
-              include: {
-                worker: {
-                  select: { id: true, name: true, email: true },
-                },
-              },
-            },
-            inspections: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-            },
-          },
-        },
-      },
+      include: { blockchainAnchor: true, lot: { select: { companyId: true } } },
     });
-
     if (!report) {
       throw new NotFoundException('Report not found.');
     }
-
     this.assertCanAccessCompany(report.lot.companyId, requestUser);
+
     return {
-      ...report,
-      blockchainVerification: this.verifyAnchor(report.blockchainAnchor),
+      id: report.id,
+      hash: report.hash,
+      pdfHash: report.pdfHash,
+      generatedAt: report.generatedAt,
+      supersededAt: report.supersededAt,
+      snapshot: report.snapshot,
+      qrData: report.qrData,
+      qrImageUrl: report.qrImageUrl,
+      reportUrl:
+        report.snapshot && report.reportUrl
+          ? await this.storage.createSignedUrl(report.reportUrl)
+          : null,
+      blockchainAnchor: report.blockchainAnchor,
+      blockchainVerification: this.verifyAnchor(
+        report.blockchainAnchor,
+        report.hash,
+        report.pdfHash,
+      ),
+      legacyUnverifiable: !report.snapshot || !report.pdfHash,
+    };
+  }
+
+  async findPublicByHash(hash: string) {
+    const report = await this.prisma.report.findUnique({
+      where: { hash },
+      include: { blockchainAnchor: true },
+    });
+    if (!report) {
+      throw new NotFoundException('Public report not found.');
+    }
+    if (!report.snapshot || !report.pdfHash) {
+      throw new ConflictException(
+        'This legacy report does not contain an immutable snapshot.',
+      );
+    }
+
+    const snapshot = report.snapshot as unknown as ReportSnapshot;
+    return {
+      hash: report.hash,
+      pdfHash: report.pdfHash,
+      generatedAt: report.generatedAt,
+      supersededAt: report.supersededAt,
+      qrImageUrl: report.qrImageUrl,
+      lot: {
+        batchCode: snapshot.lot.batchCode,
+        species: snapshot.lot.species,
+        weightKg: snapshot.lot.weightKg,
+        originFarm: snapshot.lot.originFarm,
+        destinationPort: snapshot.lot.destinationPort,
+        company: {
+          name: snapshot.company.name,
+          taxId: snapshot.company.taxId,
+        },
+        workerHealthRecords: snapshot.workerHealthRecords.map((record) => ({
+          isFitForWork: record.isFitForWork,
+          recordedAt: record.recordedAt,
+        })),
+        lotMarketStatuses: snapshot.markets,
+        inspections: [
+          {
+            source: snapshot.inspection.source,
+            wssvDetected: snapshot.inspection.wssvDetected,
+            wssvConfidence: snapshot.inspection.wssvConfidence,
+            wssvLesionCount: snapshot.inspection.wssvLesionCount,
+            metabisulfiteEstimated: snapshot.inspection.metabisulfiteEstimated,
+            metabisulfiteMin: snapshot.inspection.metabisulfiteMin,
+            metabisulfiteMax: snapshot.inspection.metabisulfiteMax,
+            labConfirmed: snapshot.inspection.labConfirmed,
+            labWssvResult: snapshot.inspection.labWssvResult,
+            labMetabisulfite: snapshot.inspection.labMetabisulfite,
+            effectiveWssv: snapshot.inspection.effectiveWssv,
+            effectiveWssvSource: snapshot.inspection.effectiveWssvSource,
+            effectiveMetabisulfite: snapshot.inspection.effectiveMetabisulfite,
+            effectiveMetabisulfiteSource:
+              snapshot.inspection.effectiveMetabisulfiteSource,
+          },
+        ],
+      },
+      blockchainAnchor: report.blockchainAnchor
+        ? {
+            id: report.blockchainAnchor.id,
+            method: report.blockchainAnchor.method,
+            signature: report.blockchainAnchor.signature,
+            publicKey: report.blockchainAnchor.publicKey,
+            txHash: report.blockchainAnchor.txHash,
+            anchoredAt: report.blockchainAnchor.anchoredAt,
+          }
+        : null,
+      blockchainVerification: this.verifyAnchor(
+        report.blockchainAnchor,
+        report.hash,
+        report.pdfHash,
+      ),
     };
   }
 
   private verifyAnchor(
     anchor: {
+      contentHash: string;
       method: string;
       signature: string | null;
       signedData: string | null;
+      publicKey: string | null;
       txHash: string | null;
       confirmedAt: Date | null;
     } | null,
+    snapshotHash: string,
+    pdfHash: string | null,
   ) {
-    if (!anchor) return false;
-    if (anchor.method === 'POLYGON')
+    if (!anchor || !pdfHash) return false;
+    const expectedContentHash = integrityHash(snapshotHash, pdfHash);
+    if (anchor.contentHash !== expectedContentHash) return false;
+    if (anchor.method === 'POLYGON') {
       return Boolean(anchor.txHash && anchor.confirmedAt);
-    if (!anchor.signature || !anchor.signedData) return false;
-
-    const secret =
-      this.configService.get<string>('BLOCKCHAIN_PRIVATE_KEY') ??
-      this.configService.get<string>('JWT_SECRET') ??
-      'pristino-local-poesig';
-    const expected = createHmac('sha256', secret)
-      .update(anchor.signedData)
-      .digest('hex');
-    return expected === anchor.signature;
-  }
-
-  async findPublicByHash(hash: string) {
-    const report = await this.prisma.report.findFirst({
-      where: { hash },
-      include: {
-        blockchainAnchor: true,
-        lot: {
-          include: {
-            company: true,
-            lotMarketStatuses: true,
-            workerHealthRecords: {
-              select: {
-                id: true,
-                isFitForWork: true,
-                recordedAt: true,
-              },
-            },
-            inspections: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-            },
-          },
-        },
-      },
-    });
-
-    if (!report) {
-      throw new NotFoundException('Public report not found.');
     }
-
-    return {
-      ...report,
-      blockchainVerification: this.verifyAnchor(report.blockchainAnchor),
-    };
+    if (!anchor.signature || !anchor.signedData || !anchor.publicKey) {
+      return false;
+    }
+    try {
+      return verifySignature(
+        null,
+        Buffer.from(anchor.signedData),
+        Buffer.from(anchor.publicKey, 'base64').toString('utf8'),
+        Buffer.from(anchor.signature, 'base64'),
+      );
+    } catch {
+      return false;
+    }
   }
 
-  private createPdf(
-    payload: {
-      lot: { batchCode: string; species: string; weightKg: number };
-      company: { name: string; taxId: string };
-      inspection: {
-        wssvDetected: boolean | null;
-        metabisulfiteEstimated: number | null;
-        metabisulfiteMin: number | null;
-        metabisulfiteMax: number | null;
-      };
-      markets: Array<{
-        market: string;
-        trafficLight: string;
-        reason: string | null;
-      }>;
-      generatedAt: string;
-    },
-    qrImageUrl: string,
-    hash: string,
-  ) {
+  private createPdf(payload: ReportSnapshot, qrImageUrl: string, hash: string) {
     return new Promise<Buffer>((resolve, reject) => {
       const document = new PDFDocument({ margin: 48, size: 'A4' });
       const chunks: Buffer[] = [];
@@ -258,7 +403,7 @@ export class ReportsService {
       document.on('end', () => resolve(Buffer.concat(chunks)));
       document.on('error', reject);
 
-      document.fontSize(24).text('PRISTINO', { continued: false });
+      document.fontSize(24).text('PRISTINO');
       document
         .fontSize(11)
         .fillColor('#475569')
@@ -274,14 +419,16 @@ export class ReportsService {
       document.text(`Peso: ${payload.lot.weightKg} kg`);
       document.text(`Generado: ${payload.generatedAt}`);
       document.moveDown();
-      document.fontSize(14).text('Inspeccion');
-      document
-        .fontSize(10)
-        .text(
-          `WSSV: ${payload.inspection.wssvDetected ? 'Detectado' : 'No detectado'}`,
-        );
+      document.fontSize(14).text('Inspeccion y procedencia');
+      document.fontSize(10).text(`Fuente: ${payload.inspection.source}`);
       document.text(
-        `Metabisulfito: ${payload.inspection.metabisulfiteEstimated ?? 'N/A'} ppm (${payload.inspection.metabisulfiteMin ?? 'N/A'} - ${payload.inspection.metabisulfiteMax ?? 'N/A'})`,
+        `WSSV efectivo: ${formatBoolean(payload.inspection.effectiveWssv)} (${payload.inspection.effectiveWssvSource})`,
+      );
+      document.text(
+        `Metabisulfito efectivo: ${payload.inspection.effectiveMetabisulfite ?? 'N/A'} ppm (${payload.inspection.effectiveMetabisulfiteSource})`,
+      );
+      document.text(
+        `Laboratorio confirmado: ${payload.inspection.labConfirmed ? 'Si' : 'No'}`,
       );
       document.moveDown();
       document.fontSize(14).text('Semaforo por mercado');
@@ -289,11 +436,14 @@ export class ReportsService {
         document
           .fontSize(10)
           .text(
-            `${status.market}: ${status.trafficLight} - ${status.reason ?? 'Sin observaciones'}`,
+            `${status.market}: ${status.trafficLight} - ${status.reason ?? 'Sin observaciones'} [${status.rule?.regulatoryVersion ?? 'SIN_REGLA'}]`,
           );
       }
       document.moveDown();
-      document.fontSize(8).fillColor('#64748b').text(`SHA-256: ${hash}`);
+      document
+        .fontSize(8)
+        .fillColor('#64748b')
+        .text(`Snapshot SHA-256: ${hash}`);
 
       const qrBase64 = qrImageUrl.split(',')[1];
       if (qrBase64) {
@@ -301,7 +451,6 @@ export class ReportsService {
           width: 150,
         });
       }
-
       document.end();
     });
   }
@@ -310,14 +459,24 @@ export class ReportsService {
     companyId: string,
     requestUser: AuthenticatedUser,
   ) {
-    if (requestUser.role === Role.ADMIN) {
-      return;
-    }
-
+    if (requestUser.role === Role.ADMIN) return;
     if (!requestUser.companyId || requestUser.companyId !== companyId) {
       throw new ForbiddenException(
         'You cannot access reports from another company.',
       );
     }
   }
+}
+
+function sha256(value: string | Buffer) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function integrityHash(snapshotHash: string, pdfHash: string) {
+  return sha256(`${snapshotHash}:${pdfHash}`);
+}
+
+function formatBoolean(value: boolean | null) {
+  if (value === null) return 'N/A';
+  return value ? 'Detectado' : 'No detectado';
 }

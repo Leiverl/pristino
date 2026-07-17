@@ -1,5 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { TrafficLight, type Inspection, type MarketRule } from '@prisma/client';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  Prisma,
+  ResultSource,
+  Role,
+  TrafficLight,
+  type Inspection,
+  type MarketRule,
+} from '@prisma/client';
+import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 
 type MarketStatusInput = {
@@ -12,129 +24,196 @@ export class SemaphoreService {
   constructor(private readonly prisma: PrismaService) {}
 
   async recalculateForInspection(inspectionId: string) {
-    const inspection = await this.prisma.inspection.findUnique({
+    return this.prisma.$transaction((tx) =>
+      this.recalculateForInspectionInTransaction(inspectionId, tx),
+    );
+  }
+
+  async recalculateForInspectionInTransaction(
+    inspectionId: string,
+    tx: Prisma.TransactionClient,
+  ) {
+    const requestedInspection = await tx.inspection.findUnique({
       where: { id: inspectionId },
+    });
+
+    if (!requestedInspection) {
+      throw new NotFoundException('Inspection not found.');
+    }
+
+    const inspection = await tx.inspection.findFirst({
+      where: { lotId: requestedInspection.lotId },
+      orderBy: [{ conductedAt: 'desc' }, { createdAt: 'desc' }],
     });
 
     if (!inspection) {
       throw new NotFoundException('Inspection not found.');
     }
 
-    const rules = await this.prisma.marketRule.findMany({
-      where: { isActive: true },
+    const now = new Date();
+    const rules = await tx.marketRule.findMany({
+      where: {
+        isActive: true,
+        OR: [{ effectiveAt: null }, { effectiveAt: { lte: now } }],
+      },
       orderBy: { market: 'asc' },
     });
-
     const statuses = this.calculateStatuses({ inspection, rules });
+    const activeMarkets = rules.map((rule) => rule.market);
 
-    await this.prisma.$transaction(async (tx) => {
-      for (const status of statuses) {
-        const existing = await tx.lotMarketStatus.findFirst({
-          where: {
-            lotId: inspection.lotId,
-            market: status.market,
-          },
-        });
-
-        if (existing) {
-          await tx.lotMarketStatus.update({
-            where: { id: existing.id },
-            data: {
-              inspectionId,
-              trafficLight: status.trafficLight,
-              reason: status.reason,
-            },
-          });
-          continue;
-        }
-
-        await tx.lotMarketStatus.create({
-          data: {
-            lotId: inspection.lotId,
-            inspectionId,
-            market: status.market,
-            trafficLight: status.trafficLight,
-            reason: status.reason,
-          },
-        });
-      }
+    await tx.lotMarketStatus.deleteMany({
+      where: {
+        lotId: inspection.lotId,
+        ...(activeMarkets.length ? { market: { notIn: activeMarkets } } : {}),
+      },
     });
 
-    return this.prisma.lotMarketStatus.findMany({
+    for (const status of statuses) {
+      await tx.lotMarketStatus.upsert({
+        where: {
+          lotId_market: {
+            lotId: inspection.lotId,
+            market: status.market,
+          },
+        },
+        update: {
+          inspectionId: inspection.id,
+          trafficLight: status.trafficLight,
+          reason: status.reason,
+        },
+        create: {
+          lotId: inspection.lotId,
+          inspectionId: inspection.id,
+          market: status.market,
+          trafficLight: status.trafficLight,
+          reason: status.reason,
+        },
+      });
+    }
+
+    return tx.lotMarketStatus.findMany({
       where: { lotId: inspection.lotId },
       orderBy: { market: 'asc' },
     });
   }
 
-  async getStatusesForLot(lotId: string) {
+  async getStatusesForLot(lotId: string, requestUser: AuthenticatedUser) {
+    const lot = await this.prisma.lot.findUnique({ where: { id: lotId } });
+    if (!lot) {
+      throw new NotFoundException('Lot not found.');
+    }
+
+    if (
+      requestUser.role !== Role.ADMIN &&
+      (!requestUser.companyId || requestUser.companyId !== lot.companyId)
+    ) {
+      throw new ForbiddenException(
+        'You cannot access market statuses from another company.',
+      );
+    }
+
     return this.prisma.lotMarketStatus.findMany({
       where: { lotId },
       orderBy: { market: 'asc' },
     });
   }
 
-  private calculateStatuses({ inspection, rules }: MarketStatusInput) {
+  calculateStatuses({ inspection, rules }: MarketStatusInput) {
+    const hasLabWssv =
+      inspection.labConfirmed === true && inspection.labWssvResult !== null;
+    const hasLabMetabisulfite =
+      inspection.labConfirmed === true && inspection.labMetabisulfite !== null;
+    const effectiveWssv = hasLabWssv
+      ? inspection.labWssvResult
+      : inspection.wssvDetected;
+    const effectiveMetabisulfite = hasLabMetabisulfite
+      ? inspection.labMetabisulfite
+      : inspection.metabisulfiteEstimated;
+    const screeningIsValidated =
+      inspection.source === ResultSource.MODEL_VALIDATED;
+
     return rules.map((rule) => {
-      const reasonParts: string[] = [];
+      const wssvSource = hasLabWssv ? 'laboratory' : 'screening';
+      const metabisulfiteSource = hasLabMetabisulfite
+        ? 'laboratory'
+        : 'screening';
 
-      if (rule.wssvRequired && inspection.wssvDetected) {
-        reasonParts.push('WSSV detected.');
-
+      if (rule.wssvRequired && effectiveWssv === true) {
         return {
           market: rule.market,
           trafficLight: TrafficLight.RED,
-          reason: reasonParts.join(' '),
+          reason: `WSSV detected by ${wssvSource}.`,
         };
       }
 
       if (
-        inspection.metabisulfiteEstimated !== null &&
-        inspection.metabisulfiteEstimated !== undefined &&
-        rule.maxMetabisulfitePpm !== null
+        rule.maxMetabisulfitePpm !== null &&
+        effectiveMetabisulfite !== null &&
+        effectiveMetabisulfite > rule.maxMetabisulfitePpm
       ) {
-        if (inspection.metabisulfiteEstimated > rule.maxMetabisulfitePpm) {
-          reasonParts.push(
-            `Estimated metabisulfite ${inspection.metabisulfiteEstimated}ppm exceeds limit ${rule.maxMetabisulfitePpm}ppm.`,
-          );
-
-          return {
-            market: rule.market,
-            trafficLight: TrafficLight.RED,
-            reason: reasonParts.join(' '),
-          };
-        }
-
-        if (
-          inspection.metabisulfiteEstimated >=
-          rule.maxMetabisulfitePpm * 0.85
-        ) {
-          reasonParts.push(
-            'Metabisulfite estimated close to market threshold.',
-          );
-
-          return {
-            market: rule.market,
-            trafficLight: TrafficLight.YELLOW,
-            reason: reasonParts.join(' '),
-          };
-        }
-
-        reasonParts.push('Inspection within configured market threshold.');
-
         return {
           market: rule.market,
-          trafficLight: TrafficLight.GREEN,
-          reason: reasonParts.join(' '),
+          trafficLight: TrafficLight.RED,
+          reason: `${capitalize(metabisulfiteSource)} metabisulfite ${effectiveMetabisulfite}ppm exceeds limit ${rule.maxMetabisulfitePpm}ppm.`,
         };
       }
 
-      reasonParts.push('Insufficient metabisulfite data.');
+      if (rule.wssvRequired && effectiveWssv === null) {
+        return {
+          market: rule.market,
+          trafficLight: TrafficLight.YELLOW,
+          reason: 'WSSV evidence is missing.',
+        };
+      }
+
+      if (
+        rule.maxMetabisulfitePpm !== null &&
+        effectiveMetabisulfite === null
+      ) {
+        return {
+          market: rule.market,
+          trafficLight: TrafficLight.YELLOW,
+          reason: 'Metabisulfite evidence is missing.',
+        };
+      }
+
+      if (
+        rule.maxMetabisulfitePpm !== null &&
+        effectiveMetabisulfite !== null &&
+        effectiveMetabisulfite >= rule.maxMetabisulfitePpm * 0.85
+      ) {
+        return {
+          market: rule.market,
+          trafficLight: TrafficLight.YELLOW,
+          reason: `${capitalize(metabisulfiteSource)} metabisulfite is close to the configured threshold.`,
+        };
+      }
+
+      const wssvIsTrusted =
+        !rule.wssvRequired || hasLabWssv || screeningIsValidated;
+      const metabisulfiteIsTrusted =
+        rule.maxMetabisulfitePpm === null ||
+        hasLabMetabisulfite ||
+        screeningIsValidated;
+
+      if (!wssvIsTrusted || !metabisulfiteIsTrusted) {
+        return {
+          market: rule.market,
+          trafficLight: TrafficLight.YELLOW,
+          reason:
+            'Available screening evidence is manual or from an unvalidated model; laboratory confirmation is required for certification.',
+        };
+      }
 
       return {
         market: rule.market,
-        trafficLight: TrafficLight.YELLOW,
-        reason: reasonParts.join(' '),
+        trafficLight: TrafficLight.GREEN,
+        reason: `Validated evidence is within the configured ${rule.regulatoryVersion} threshold.`,
       };
     });
   }
+}
+
+function capitalize(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }

@@ -4,7 +4,10 @@ export type PendingInspection = {
   id: number;
   lotId: string;
   photoUri: string;
+  photoId: string | null;
   payload: {
+    clientRequestId: string;
+    source: 'MANUAL';
     metabisulfiteEstimated: number;
     metabisulfiteMin: number;
     metabisulfiteMax: number;
@@ -28,10 +31,18 @@ export async function initializeOfflineQueue() {
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  const columns = await database.getAllAsync<{ name: string }>(
+    'PRAGMA table_info(pending_inspections)',
+  );
+  if (!columns.some((column) => column.name === 'photo_id')) {
+    await database.execAsync(
+      'ALTER TABLE pending_inspections ADD COLUMN photo_id TEXT;',
+    );
+  }
 }
 
 export async function enqueueInspection(
-  inspection: Omit<PendingInspection, 'id'>,
+  inspection: Omit<PendingInspection, 'id' | 'photoId'>,
 ) {
   const database = await databasePromise;
   await database.runAsync(
@@ -48,15 +59,26 @@ export async function getPendingInspections(): Promise<PendingInspection[]> {
     id: number;
     lot_id: string;
     photo_uri: string;
+    photo_id: string | null;
     payload: string;
-  }>('SELECT id, lot_id, photo_uri, payload FROM pending_inspections ORDER BY id ASC');
+  }>('SELECT id, lot_id, photo_uri, photo_id, payload FROM pending_inspections ORDER BY id ASC');
 
   return rows.map((row) => ({
     id: row.id,
     lotId: row.lot_id,
     photoUri: row.photo_uri,
+    photoId: row.photo_id,
     payload: JSON.parse(row.payload) as PendingInspection['payload'],
   }));
+}
+
+export async function setPendingPhotoId(id: number, photoId: string) {
+  const database = await databasePromise;
+  await database.runAsync(
+    'UPDATE pending_inspections SET photo_id = ? WHERE id = ?',
+    photoId,
+    id,
+  );
 }
 
 export async function removePendingInspection(id: number) {

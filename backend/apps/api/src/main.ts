@@ -7,7 +7,7 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   validateProductionEnvironment();
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   const expressApp = app.getHttpAdapter().getInstance() as {
     set: (name: string, value: unknown) => void;
     disable: (name: string) => void;
@@ -69,6 +69,10 @@ function validateProductionEnvironment() {
     'JWT_REFRESH_SECRET',
     'CORS_ORIGINS',
     'PUBLIC_REPORT_BASE_URL',
+    'LAB_WEBHOOK_SECRET',
+    'SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_STORAGE_BUCKET',
   ];
   const missing = requiredSecrets.filter((name) => !process.env[name]);
 
@@ -78,12 +82,20 @@ function validateProductionEnvironment() {
     );
   }
 
-  for (const name of ['JWT_SECRET', 'JWT_REFRESH_SECRET']) {
+  for (const name of [
+    'JWT_SECRET',
+    'JWT_REFRESH_SECRET',
+    'LAB_WEBHOOK_SECRET',
+  ]) {
     if ((process.env[name]?.length ?? 0) < 32) {
       throw new Error(
         `${name} must contain at least 32 characters in production.`,
       );
     }
+  }
+
+  if (!process.env.SUPABASE_URL?.startsWith('https://')) {
+    throw new Error('SUPABASE_URL must use HTTPS in production.');
   }
 }
 

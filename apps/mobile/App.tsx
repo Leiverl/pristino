@@ -1,5 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState, useTransition } from 'react';
@@ -20,6 +21,7 @@ import {
   getPendingInspections,
   initializeOfflineQueue,
   removePendingInspection,
+  setPendingPhotoId,
 } from './src/offline-queue';
 import { getInferenceAvailability } from './src/ml/inference';
 
@@ -294,6 +296,8 @@ export default function App() {
           }
 
           const inspectionPayload = {
+            clientRequestId: Crypto.randomUUID(),
+            source: 'MANUAL' as const,
             metabisulfiteEstimated: Number(inspectionForm.metabisulfiteEstimated),
             metabisulfiteMin: Number(inspectionForm.metabisulfiteMin),
             metabisulfiteMax: Number(inspectionForm.metabisulfiteMax),
@@ -330,8 +334,6 @@ export default function App() {
               lotId: selectedLotId,
               photoId: photo.id,
               ...inspectionPayload,
-              wssvModelVersion: 'manual-mobile-v1',
-              metabisulfiteModelVersion: 'manual-mobile-v1',
             },
           );
 
@@ -363,18 +365,21 @@ export default function App() {
 
           const pending = await getPendingInspections();
           for (const item of pending) {
-            const photo = await uploadPhoto(
-              apiUrl,
-              `/lots/${item.lotId}/photos/upload`,
-              token,
-              item.photoUri,
-            );
+            let photoId = item.photoId;
+            if (!photoId) {
+              const photo = await uploadPhoto(
+                apiUrl,
+                `/lots/${item.lotId}/photos/upload`,
+                token,
+                item.photoUri,
+              );
+              photoId = photo.id;
+              await setPendingPhotoId(item.id, photoId);
+            }
             await apiRequest(apiUrl, '/inspections', token, 'POST', {
               lotId: item.lotId,
-              photoId: photo.id,
+              photoId,
               ...item.payload,
-              wssvModelVersion: 'manual-mobile-v1',
-              metabisulfiteModelVersion: 'manual-mobile-v1',
             });
             await removePendingInspection(item.id);
           }

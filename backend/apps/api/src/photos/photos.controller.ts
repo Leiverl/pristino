@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Get,
   Param,
@@ -9,24 +8,17 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Role } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
-import { CreatePhotoDto } from './dto/create-photo.dto';
 import { PhotosService } from './photos.service';
 
 @Controller()
 export class PhotosController {
   constructor(private readonly photosService: PhotosService) {}
 
-  @Post('lots/:lotId/photos')
-  create(
-    @Param('lotId') lotId: string,
-    @Body() dto: CreatePhotoDto,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
-    return this.photosService.create(lotId, dto, user);
-  }
-
+  @Roles(Role.ADMIN, Role.SUPERVISOR)
   @Post('lots/:lotId/photos/upload')
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),

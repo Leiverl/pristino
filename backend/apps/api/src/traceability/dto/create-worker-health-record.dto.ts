@@ -1,5 +1,12 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsNumber, IsOptional, IsString } from 'class-validator';
+import {
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 
 export class CreateWorkerHealthRecordDto {
   @IsString()
@@ -8,6 +15,8 @@ export class CreateWorkerHealthRecordDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(30)
+  @Max(45)
   temperature?: number;
 
   @IsBoolean()

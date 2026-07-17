@@ -104,14 +104,6 @@ export class LotsService {
 
     this.assertCanAccessCompany(existing.companyId, requestUser);
 
-    const companyId = dto.companyId
-      ? this.resolveCompanyScope(dto.companyId, requestUser)
-      : existing.companyId;
-
-    if (!companyId) {
-      throw new ForbiddenException('Invalid company scope.');
-    }
-
     if (dto.batchCode && dto.batchCode !== existing.batchCode) {
       const duplicate = await this.prisma.lot.findUnique({
         where: { batchCode: dto.batchCode },
@@ -121,21 +113,27 @@ export class LotsService {
       }
     }
 
-    return this.prisma.lot.update({
-      where: { id },
-      data: {
-        batchCode: dto.batchCode,
-        companyId,
-        species: dto.species,
-        weightKg: dto.weightKg,
-        originFarm: dto.originFarm,
-        harvestDate: dto.harvestDate ? new Date(dto.harvestDate) : undefined,
-        containerId: dto.containerId,
-        destinationPort: dto.destinationPort,
-        status: dto.status,
-        notes: dto.notes,
-      },
-      include: { company: true },
+    return this.prisma.$transaction(async (tx) => {
+      const lot = await tx.lot.update({
+        where: { id },
+        data: {
+          batchCode: dto.batchCode,
+          species: dto.species,
+          weightKg: dto.weightKg,
+          originFarm: dto.originFarm,
+          harvestDate: dto.harvestDate ? new Date(dto.harvestDate) : undefined,
+          containerId: dto.containerId,
+          destinationPort: dto.destinationPort,
+          status: dto.status,
+          notes: dto.notes,
+        },
+        include: { company: true },
+      });
+      await tx.report.updateMany({
+        where: { lotId: id, supersededAt: null },
+        data: { supersededAt: new Date() },
+      });
+      return lot;
     });
   }
 

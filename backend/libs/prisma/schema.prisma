@@ -3,8 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
@@ -27,33 +27,33 @@ enum Role {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
+  id           String    @id @default(cuid())
+  email        String    @unique
   passwordHash String
   name         String
-  role         Role     @default(SUPERVISOR)
+  role         Role      @default(SUPERVISOR)
   companyId    String?
   phone        String?
-  isActive     Boolean  @default(true)
+  isActive     Boolean   @default(true)
   lastLoginAt  DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  company                Company?              @relation(fields: [companyId], references: [id])
-  inspectionsConducted   Inspection[]          @relation("InspectionConductedBy")
-  workerHealthChecks     WorkerHealthRecord[]  @relation("WorkerHealthWorker")
-  recordedHealthChecks   WorkerHealthRecord[]  @relation("WorkerHealthRecordedBy")
-  generatedReports       Report[]              @relation("ReportGeneratedBy")
-  authSessions           AuthSession[]
+  company              Company?             @relation(fields: [companyId], references: [id])
+  inspectionsConducted Inspection[]         @relation("InspectionConductedBy")
+  workerHealthChecks   WorkerHealthRecord[] @relation("WorkerHealthWorker")
+  recordedHealthChecks WorkerHealthRecord[] @relation("WorkerHealthRecordedBy")
+  generatedReports     Report[]             @relation("ReportGeneratedBy")
+  authSessions         AuthSession[]
 }
 
 model AuthSession {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   userId           String
-  refreshTokenHash String   @unique
+  refreshTokenHash String    @unique
   expiresAt        DateTime
   revokedAt        DateTime?
-  createdAt        DateTime @default(now())
+  createdAt        DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -90,7 +90,7 @@ model Lot {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  company             Company             @relation(fields: [companyId], references: [id])
+  company             Company              @relation(fields: [companyId], references: [id])
   photos              Photo[]
   inspections         Inspection[]
   lotMarketStatuses   LotMarketStatus[]
@@ -117,32 +117,40 @@ enum InspectionStatus {
   PENDING_LAB_CONFIRMATION
 }
 
-model Inspection {
-  id                         String           @id @default(cuid())
-  lotId                      String
-  photoId                    String
-  conductedById              String
-  status                     InspectionStatus @default(COMPLETED)
-  wssvDetected               Boolean?
-  wssvConfidence             Float?
-  wssvLesionCount            Int?
-  wssvModelVersion           String?
-  metabisulfiteEstimated     Float?
-  metabisulfiteMin           Float?
-  metabisulfiteMax           Float?
-  metabisulfiteModelVersion  String?
-  labConfirmed               Boolean?         @default(false)
-  labMetabisulfite           Float?
-  labWssvResult              Boolean?
-  labReportRef               String?
-  labConfirmedAt             DateTime?
-  conductedAt                DateTime         @default(now())
-  createdAt                  DateTime         @default(now())
-  updatedAt                  DateTime         @updatedAt
+enum ResultSource {
+  MANUAL
+  MODEL_UNVALIDATED
+  MODEL_VALIDATED
+}
 
-  lot               Lot              @relation(fields: [lotId], references: [id])
-  photo             Photo            @relation(fields: [photoId], references: [id])
-  conductedBy       User             @relation("InspectionConductedBy", fields: [conductedById], references: [id])
+model Inspection {
+  id                        String           @id @default(cuid())
+  clientRequestId           String?          @unique
+  lotId                     String
+  photoId                   String
+  conductedById             String
+  status                    InspectionStatus @default(COMPLETED)
+  source                    ResultSource     @default(MANUAL)
+  wssvDetected              Boolean?
+  wssvConfidence            Float?
+  wssvLesionCount           Int?
+  wssvModelVersion          String?
+  metabisulfiteEstimated    Float?
+  metabisulfiteMin          Float?
+  metabisulfiteMax          Float?
+  metabisulfiteModelVersion String?
+  labConfirmed              Boolean?         @default(false)
+  labMetabisulfite          Float?
+  labWssvResult             Boolean?
+  labReportRef              String?
+  labConfirmedAt            DateTime?
+  conductedAt               DateTime         @default(now())
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+
+  lot               Lot               @relation(fields: [lotId], references: [id])
+  photo             Photo             @relation(fields: [photoId], references: [id])
+  conductedBy       User              @relation("InspectionConductedBy", fields: [conductedById], references: [id])
   lotMarketStatuses LotMarketStatus[]
 
   @@index([lotId])
@@ -158,17 +166,20 @@ enum Market {
 }
 
 model MarketRule {
-  id                    String   @id @default(cuid())
-  market                Market   @unique
-  name                  String
-  maxMetabisulfitePpm   Float?
-  wssvRequired          Boolean  @default(true)
-  wssvTolerance         String?
-  notes                 String?
-  isActive              Boolean  @default(true)
-  updatedBy             String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                  String    @id @default(cuid())
+  market              Market    @unique
+  name                String
+  maxMetabisulfitePpm Float?
+  wssvRequired        Boolean   @default(true)
+  wssvTolerance       String?
+  notes               String?
+  regulatoryVersion   String    @default("UNVERIFIED_DEFAULT")
+  sourceUrl           String?
+  effectiveAt         DateTime?
+  isActive            Boolean   @default(true)
+  updatedBy           String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }
 
 enum TrafficLight {
@@ -194,16 +205,19 @@ model LotMarketStatus {
 }
 
 model Report {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   lotId              String
   reportUrl          String?
   qrData             String
   qrImageUrl         String?
-  hash               String
+  hash               String    @unique
+  pdfHash            String?
+  snapshot           Json?
+  supersededAt       DateTime?
   blockchainAnchorId String?
   generatedById      String
-  generatedAt        DateTime @default(now())
-  createdAt          DateTime @default(now())
+  generatedAt        DateTime  @default(now())
+  createdAt          DateTime  @default(now())
 
   lot              Lot               @relation(fields: [lotId], references: [id])
   blockchainAnchor BlockchainAnchor? @relation(fields: [blockchainAnchorId], references: [id])
@@ -211,6 +225,18 @@ model Report {
 
   @@index([lotId])
   @@index([generatedById])
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  nonce       String    @unique
+  eventType   String
+  payloadHash String
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([receivedAt])
 }
 
 model WorkerHealthRecord {
@@ -237,16 +263,17 @@ model WorkerHealthRecord {
 }
 
 model BlockchainAnchor {
-  id          String   @id @default(cuid())
-  contentHash String   @unique
+  id          String    @id @default(cuid())
+  contentHash String    @unique
   method      String
   txHash      String?
   txUrl       String?
   signature   String?
   signedData  String?
-  anchoredAt  DateTime @default(now())
+  publicKey   String?
+  anchoredAt  DateTime  @default(now())
   confirmedAt DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   reports Report[]
 

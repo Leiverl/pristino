@@ -1,4 +1,4 @@
-import { InspectionStatus } from '@prisma/client';
+import { InspectionStatus, ResultSource } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -6,11 +6,17 @@ import {
   IsInt,
   IsOptional,
   IsString,
-  Min,
   IsNumber,
+  IsUUID,
+  Max,
+  Min,
 } from 'class-validator';
 
 export class CreateInspectionDto {
+  @IsOptional()
+  @IsUUID()
+  clientRequestId?: string;
+
   @IsString()
   lotId!: string;
 
@@ -22,12 +28,18 @@ export class CreateInspectionDto {
   status?: InspectionStatus;
 
   @IsOptional()
+  @IsEnum(ResultSource)
+  source?: ResultSource;
+
+  @IsOptional()
   @IsBoolean()
   wssvDetected?: boolean;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
+  @Max(1)
   wssvConfidence?: number;
 
   @IsOptional()
@@ -43,16 +55,19 @@ export class CreateInspectionDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   metabisulfiteEstimated?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   metabisulfiteMin?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   metabisulfiteMax?: number;
 
   @IsOptional()

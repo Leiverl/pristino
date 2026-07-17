@@ -45,11 +45,13 @@ DATABASE_URL=
 DIRECT_URL=
 JWT_SECRET=
 JWT_REFRESH_SECRET=
+BOOTSTRAP_SECRET=
 CORS_ORIGINS=https://tu-dashboard.com,https://tu-app-expo-web.com
 PUBLIC_REPORT_BASE_URL=https://tu-dashboard.com/public/report
 LAB_WEBHOOK_SECRET=
 BLOCKCHAIN_METHOD=POESIG
-BLOCKCHAIN_PRIVATE_KEY=
+POESIG_PRIVATE_KEY_BASE64=
+POESIG_PUBLIC_KEY_BASE64=
 SUPABASE_URL=https://tu-proyecto.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=
 SUPABASE_STORAGE_BUCKET=pristino-files
@@ -58,6 +60,11 @@ PORT=3001
 API_PORT=3001
 ```
 
+Crear `SUPABASE_STORAGE_BUCKET` previamente en Supabase con acceso privado
+(`public: false`), limite de 10 MiB y MIME `image/jpeg`, `image/png` y
+`application/pdf`. El API verifica esta configuracion y no crea ni vuelve
+publico el bucket en tiempo de ejecucion.
+
 ## 4. Aplicar Esquema En Supabase
 
 Antes de abrir produccion:
@@ -65,7 +72,7 @@ Antes de abrir produccion:
 ```bash
 npm install
 npm run prisma:generate
-npm run prisma:push
+npm run prisma:migrate:deploy
 ```
 
 ## 5. Flujo Recomendado
@@ -73,11 +80,32 @@ npm run prisma:push
 1. Crear proyecto Supabase.
 2. Cargar `DATABASE_URL` y `DIRECT_URL` en Railway.
 3. Desplegar API con Railway.
-4. Railway ejecuta `npm run prisma:push` como pre-deploy.
+4. Railway ejecuta `npm run prisma:migrate:deploy` como pre-deploy.
 5. Probar `GET /health`.
-6. Crear el primer admin con `POST /auth/register`.
+6. Crear el primer admin con `POST /auth/register` y el header
+   `x-bootstrap-secret: <BOOTSTRAP_SECRET>`.
+7. Eliminar `BOOTSTRAP_SECRET` de Railway despues de crear el primer admin.
 
-## 6. Estado Actual Del Proyecto
+## 6. Webhook De Laboratorio
+
+El webhook requiere estos headers:
+
+```text
+x-webhook-timestamp: <epoch-seconds>
+x-webhook-nonce: <uuid>
+x-webhook-signature: sha256=<hmac-hex>
+```
+
+La firma se calcula con `LAB_WEBHOOK_SECRET` sobre los bytes exactos de:
+
+```text
+<timestamp>.<nonce>.<raw-json-body>
+```
+
+Solicitudes con mas de cinco minutos, firmas invalidas o nonces reutilizados
+con otro payload son rechazadas.
+
+## 7. Estado Actual Del Proyecto
 
 Ya preparado para:
 
@@ -88,9 +116,9 @@ Ya preparado para:
 - public report page
 - health records
 - lab webhook
-- PoESig base
+- PoESig Ed25519 verificable
 
-## 7. Servicios Adicionales
+## 8. Servicios Adicionales
 
 El dashboard se despliega en Vercel siguiendo `DEPLOY_VERCEL.md`.
 

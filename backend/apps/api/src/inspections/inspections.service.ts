@@ -1,9 +1,11 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InspectionStatus, Role } from '@prisma/client';
+import { InspectionStatus, Prisma, ResultSource, Role } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { SemaphoreService } from '../semaphore/semaphore.service';
@@ -19,6 +21,19 @@ export class InspectionsService {
   ) {}
 
   async create(dto: CreateInspectionDto, requestUser: AuthenticatedUser) {
+    this.validateSource(dto);
+
+    if (dto.clientRequestId) {
+      const existing = await this.findByClientRequestId(
+        dto.clientRequestId,
+        dto,
+        requestUser,
+      );
+      if (existing) {
+        return existing;
+      }
+    }
+
     const lot = await this.prisma.lot.findUnique({ where: { id: dto.lotId } });
     if (!lot) {
       throw new NotFoundException('Lot not found.');
@@ -33,31 +48,55 @@ export class InspectionsService {
       throw new NotFoundException('Photo not found for this lot.');
     }
 
-    const inspection = await this.prisma.inspection.create({
-      data: {
-        lotId: dto.lotId,
-        photoId: dto.photoId,
-        conductedById: requestUser.sub,
-        status: dto.status ?? InspectionStatus.COMPLETED,
-        wssvDetected: dto.wssvDetected,
-        wssvConfidence: dto.wssvConfidence,
-        wssvLesionCount: dto.wssvLesionCount,
-        wssvModelVersion: dto.wssvModelVersion,
-        metabisulfiteEstimated: dto.metabisulfiteEstimated,
-        metabisulfiteMin: dto.metabisulfiteMin,
-        metabisulfiteMax: dto.metabisulfiteMax,
-        metabisulfiteModelVersion: dto.metabisulfiteModelVersion,
-      },
-      include: {
-        photo: true,
-        lot: true,
-      },
-    });
+    let inspection;
+    try {
+      inspection = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.inspection.create({
+          data: {
+            clientRequestId: dto.clientRequestId,
+            lotId: dto.lotId,
+            photoId: dto.photoId,
+            conductedById: requestUser.sub,
+            status: dto.status ?? InspectionStatus.COMPLETED,
+            source: dto.source ?? ResultSource.MANUAL,
+            wssvDetected: dto.wssvDetected,
+            wssvConfidence: dto.wssvConfidence,
+            wssvLesionCount: dto.wssvLesionCount,
+            wssvModelVersion: dto.wssvModelVersion,
+            metabisulfiteEstimated: dto.metabisulfiteEstimated,
+            metabisulfiteMin: dto.metabisulfiteMin,
+            metabisulfiteMax: dto.metabisulfiteMax,
+            metabisulfiteModelVersion: dto.metabisulfiteModelVersion,
+          },
+          include: {
+            photo: true,
+            lot: true,
+          },
+        });
 
-    await this.prisma.lot.update({
-      where: { id: dto.lotId },
-      data: { status: 'INSPECTED' },
-    });
+        await tx.lot.update({
+          where: { id: dto.lotId },
+          data: { status: 'INSPECTED' },
+        });
+        await tx.report.updateMany({
+          where: { lotId: dto.lotId, supersededAt: null },
+          data: { supersededAt: new Date() },
+        });
+        return created;
+      });
+    } catch (error) {
+      if (dto.clientRequestId && isUniqueConstraintError(error)) {
+        const existing = await this.findByClientRequestId(
+          dto.clientRequestId,
+          dto,
+          requestUser,
+        );
+        if (existing) {
+          return existing;
+        }
+      }
+      throw error;
+    }
 
     const marketStatuses = await this.semaphoreService.recalculateForInspection(
       inspection.id,
@@ -151,32 +190,125 @@ export class InspectionsService {
   }
 
   async applyLabResult(id: string, dto: UpdateLabConfirmationDto) {
-    const inspection = await this.prisma.inspection.findUnique({
-      where: { id },
-    });
+    return this.prisma.$transaction((tx) =>
+      this.applyLabResultInTransaction(id, dto, tx),
+    );
+  }
 
+  async applyLabResultInTransaction(
+    id: string,
+    dto: UpdateLabConfirmationDto,
+    tx: Prisma.TransactionClient,
+    preventOverwrite = false,
+  ) {
+    const inspection = await tx.inspection.findUnique({ where: { id } });
     if (!inspection) {
       throw new NotFoundException('Inspection not found.');
     }
 
-    const updated = await this.prisma.inspection.update({
+    if (preventOverwrite && inspection.labConfirmed) {
+      throw new ConflictException(
+        'This inspection already has a confirmed laboratory result.',
+      );
+    }
+
+    const labConfirmed = dto.labConfirmed ?? true;
+    if (
+      labConfirmed &&
+      dto.labMetabisulfite === undefined &&
+      dto.labWssvResult === undefined &&
+      !dto.labReportRef
+    ) {
+      throw new BadRequestException(
+        'At least one laboratory result or report reference is required.',
+      );
+    }
+
+    const updated = await tx.inspection.update({
       where: { id },
       data: {
-        labConfirmed: dto.labConfirmed ?? true,
+        labConfirmed,
         labMetabisulfite: dto.labMetabisulfite,
         labWssvResult: dto.labWssvResult,
         labReportRef: dto.labReportRef,
-        labConfirmedAt: new Date(),
+        labConfirmedAt: labConfirmed ? new Date() : null,
       },
+    });
+    await tx.report.updateMany({
+      where: { lotId: inspection.lotId, supersededAt: null },
+      data: { supersededAt: new Date() },
     });
 
     const marketStatuses =
-      await this.semaphoreService.recalculateForInspection(id);
+      await this.semaphoreService.recalculateForInspectionInTransaction(id, tx);
 
     return {
       ...updated,
       marketStatuses,
     };
+  }
+
+  private async findByClientRequestId(
+    clientRequestId: string,
+    dto: CreateInspectionDto,
+    requestUser: AuthenticatedUser,
+  ) {
+    const existing = await this.prisma.inspection.findUnique({
+      where: { clientRequestId },
+      include: { photo: true, lot: true },
+    });
+    if (!existing) {
+      return null;
+    }
+
+    this.assertCanAccessCompany(existing.lot.companyId, requestUser);
+    if (
+      existing.lotId !== dto.lotId ||
+      existing.photoId !== dto.photoId ||
+      existing.conductedById !== requestUser.sub
+    ) {
+      throw new ConflictException(
+        'Client request ID is already associated with another inspection.',
+      );
+    }
+
+    const marketStatuses = await this.prisma.lotMarketStatus.findMany({
+      where: { lotId: existing.lotId },
+      orderBy: { market: 'asc' },
+    });
+    return { ...existing, marketStatuses };
+  }
+
+  private validateSource(dto: CreateInspectionDto) {
+    const source = dto.source ?? ResultSource.MANUAL;
+    if (
+      source === ResultSource.MANUAL &&
+      (dto.wssvModelVersion || dto.metabisulfiteModelVersion)
+    ) {
+      throw new BadRequestException(
+        'Manual results cannot declare a model version.',
+      );
+    }
+
+    if (source === ResultSource.MANUAL) {
+      return;
+    }
+
+    const hasWssvResult =
+      dto.wssvDetected !== undefined ||
+      dto.wssvConfidence !== undefined ||
+      dto.wssvLesionCount !== undefined;
+    const hasMetabisulfiteResult =
+      dto.metabisulfiteEstimated !== undefined ||
+      dto.metabisulfiteMin !== undefined ||
+      dto.metabisulfiteMax !== undefined;
+
+    if (hasWssvResult && !dto.wssvModelVersion) {
+      throw new BadRequestException('WSSV model version is required.');
+    }
+    if (hasMetabisulfiteResult && !dto.metabisulfiteModelVersion) {
+      throw new BadRequestException('Metabisulfite model version is required.');
+    }
   }
 
   private assertCanAccessCompany(
@@ -193,4 +325,11 @@ export class InspectionsService {
       );
     }
   }
+}
+
+function isUniqueConstraintError(error: unknown) {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2002'
+  );
 }

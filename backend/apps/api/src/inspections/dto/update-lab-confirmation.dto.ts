@@ -1,5 +1,12 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsOptional, IsString, IsNumber } from 'class-validator';
+import {
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class UpdateLabConfirmationDto {
   @IsOptional()
@@ -9,6 +16,7 @@ export class UpdateLabConfirmationDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   labMetabisulfite?: number;
 
   @IsOptional()
@@ -17,5 +25,6 @@ export class UpdateLabConfirmationDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(200)
   labReportRef?: string;
 }

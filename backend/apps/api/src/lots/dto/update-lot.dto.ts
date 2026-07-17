@@ -5,6 +5,7 @@ import {
   IsEnum,
   IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
   MinLength,
 } from 'class-validator';
@@ -16,16 +17,13 @@ export class UpdateLotDto {
   batchCode?: string;
 
   @IsOptional()
-  @IsString()
-  companyId?: string;
-
-  @IsOptional()
   @IsEnum(ShrimpSpecies)
   species?: ShrimpSpecies;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @IsPositive()
   weightKg?: number;
 
   @IsOptional()

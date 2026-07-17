@@ -27,6 +27,7 @@ export class UsersController {
     return this.usersService.findOne(id, user);
   }
 
+  @Roles(Role.ADMIN)
   @Patch(':id')
   update(
     @Param('id') id: string,

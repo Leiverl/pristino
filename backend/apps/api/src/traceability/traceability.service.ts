@@ -31,41 +31,45 @@ export class TraceabilityService {
       throw new NotFoundException('Worker not found.');
     }
 
-    if (
-      requestUser.role !== Role.ADMIN &&
-      (!worker.companyId || worker.companyId !== requestUser.companyId)
-    ) {
+    if (!worker.companyId || worker.companyId !== lot.companyId) {
       throw new ForbiddenException('Worker belongs to another company.');
     }
 
-    return this.prisma.workerHealthRecord.create({
-      data: {
-        lotId,
-        workerId: dto.workerId,
-        temperature: dto.temperature,
-        hasSymptoms: dto.hasSymptoms,
-        symptoms: dto.symptoms,
-        hasHandWounds: dto.hasHandWounds,
-        handWoundsDesc: dto.handWoundsDesc,
-        isFitForWork: dto.isFitForWork,
-        recordedById: requestUser.sub,
-      },
-      include: {
-        worker: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
+    return this.prisma.$transaction(async (tx) => {
+      const record = await tx.workerHealthRecord.create({
+        data: {
+          lotId,
+          workerId: dto.workerId,
+          temperature: dto.temperature,
+          hasSymptoms: dto.hasSymptoms,
+          symptoms: dto.symptoms,
+          hasHandWounds: dto.hasHandWounds,
+          handWoundsDesc: dto.handWoundsDesc,
+          isFitForWork: dto.isFitForWork,
+          recordedById: requestUser.sub,
+        },
+        include: {
+          worker: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+          recordedBy: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
           },
         },
-        recordedBy: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
+      });
+      await tx.report.updateMany({
+        where: { lotId, supersededAt: null },
+        data: { supersededAt: new Date() },
+      });
+      return record;
     });
   }
 

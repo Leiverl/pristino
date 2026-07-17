@@ -11,6 +11,7 @@ type PublicReportPageProps = {
 type PublicReport = {
   hash: string;
   generatedAt: string;
+  supersededAt: string | null;
   qrImageUrl: string | null;
   blockchainVerification: boolean;
   blockchainAnchor: {
@@ -30,7 +31,6 @@ type PublicReport = {
       taxId: string;
     };
     workerHealthRecords: Array<{
-      id: string;
       isFitForWork: boolean;
       recordedAt: string;
     }>;
@@ -40,12 +40,20 @@ type PublicReport = {
       reason: string | null;
     }>;
     inspections: Array<{
+      source: string;
       wssvDetected: boolean | null;
       wssvConfidence: number | null;
       wssvLesionCount: number | null;
       metabisulfiteEstimated: number | null;
       metabisulfiteMin: number | null;
       metabisulfiteMax: number | null;
+      labConfirmed: boolean | null;
+      labWssvResult: boolean | null;
+      labMetabisulfite: number | null;
+      effectiveWssv: boolean | null;
+      effectiveWssvSource: string;
+      effectiveMetabisulfite: number | null;
+      effectiveMetabisulfiteSource: string;
     }>;
   };
 };
@@ -80,6 +88,11 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
           <p className="mt-4 max-w-2xl text-base leading-7 text-slate-300">
             {t.description}
           </p>
+          {report.supersededAt ? (
+            <p className="mt-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200">
+              {t.superseded}
+            </p>
+          ) : null}
         </section>
 
         <section className="grid gap-6 lg:grid-cols-[1fr_0.8fr]">
@@ -137,14 +150,25 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
             <h2 className="text-xl font-semibold">{t.inspection}</h2>
             {inspection ? (
               <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-                <DataRow label="WSSV" value={inspection.wssvDetected ? t.detected : t.notDetected} />
+                <DataRow label={t.source} value={inspection.source} />
+                <DataRow
+                  label="WSSV"
+                  value={
+                    inspection.effectiveWssv === null
+                      ? t.notAvailable
+                      : inspection.effectiveWssv
+                        ? t.detected
+                        : t.notDetected
+                  }
+                />
+                <DataRow label={t.evidence} value={inspection.effectiveWssvSource} />
                 <DataRow label={t.confidence} value={inspection.wssvConfidence?.toFixed(2) ?? 'N/A'} />
                 <DataRow label={t.lesions} value={String(inspection.wssvLesionCount ?? 0)} />
                 <DataRow
                   label={t.metabisulfite}
                   value={
-                    inspection.metabisulfiteEstimated !== null && inspection.metabisulfiteEstimated !== undefined
-                      ? `${inspection.metabisulfiteEstimated} ppm`
+                    inspection.effectiveMetabisulfite !== null && inspection.effectiveMetabisulfite !== undefined
+                      ? `${inspection.effectiveMetabisulfite} ppm (${inspection.effectiveMetabisulfiteSource})`
                       : 'N/A'
                   }
                 />
@@ -192,7 +216,7 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
           ) : (
             <div className="mt-5 grid gap-4 lg:grid-cols-2">
               {report.lot.workerHealthRecords.map((record) => (
-                <article key={record.id} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
+                <article key={record.recordedAt} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
                   <div className="flex items-center justify-between gap-4">
                     <div>
                       <h3 className="font-semibold text-white">{t.healthVerified}</h3>
@@ -219,7 +243,7 @@ async function getPublicReport(hash: string): Promise<PublicReport | null> {
     cache: 'no-store',
   });
 
-  if (response.status === 404) {
+  if (response.status === 404 || response.status === 409) {
     return null;
   }
 
@@ -253,16 +277,16 @@ function badgeClassName(status: string) {
 
 const translations = {
   es: {
-    report: 'Reporte publico del lote', description: 'Evidencia digital de control pre-exportacion y trazabilidad sanitaria generada por Pristino.', lotData: 'Datos del lote', company: 'Empresa', species: 'Especie', weight: 'Peso', farm: 'Finca', destination: 'Destino', generated: 'Generado', notAvailable: 'No disponible', verification: 'Verificacion', verified: 'Documento verificado digitalmente.', pendingVerification: 'Documento pendiente de verificacion.', method: 'Metodo', pendingAnchor: 'Pendiente de anclaje', signature: 'Firma', inspection: 'Inspeccion', detected: 'Detectado', notDetected: 'No detectado', confidence: 'Confianza', lesions: 'Lesiones', metabisulfite: 'Metabisulfito', range: 'Rango', noInspection: 'No hay inspeccion disponible.', marketStatus: 'Semaforo por mercado', noObservations: 'Sin observaciones.', healthTrace: 'Trazabilidad sanitaria', noHealthRecords: 'No hay registros sanitarios cargados para este lote.', healthVerified: 'Control sanitario verificado', fit: 'Apto', notFit: 'No apto',
+    report: 'Reporte publico del lote', description: 'Evidencia digital de control pre-exportacion y trazabilidad sanitaria generada por Pristino.', superseded: 'Este reporte fue reemplazado por una version mas reciente.', lotData: 'Datos del lote', company: 'Empresa', species: 'Especie', weight: 'Peso', farm: 'Finca', destination: 'Destino', generated: 'Generado', notAvailable: 'No disponible', verification: 'Verificacion', verified: 'Documento verificado digitalmente.', pendingVerification: 'Documento pendiente de verificacion.', method: 'Metodo', pendingAnchor: 'Pendiente de anclaje', signature: 'Firma', inspection: 'Inspeccion', source: 'Fuente', evidence: 'Evidencia WSSV', detected: 'Detectado', notDetected: 'No detectado', confidence: 'Confianza', lesions: 'Lesiones', metabisulfite: 'Metabisulfito', range: 'Rango', noInspection: 'No hay inspeccion disponible.', marketStatus: 'Semaforo por mercado', noObservations: 'Sin observaciones.', healthTrace: 'Trazabilidad sanitaria', noHealthRecords: 'No hay registros sanitarios cargados para este lote.', healthVerified: 'Control sanitario verificado', fit: 'Apto', notFit: 'No apto',
   },
   en: {
-    report: 'Public report for lot', description: 'Digital pre-export control and sanitary traceability evidence generated by Pristino.', lotData: 'Lot data', company: 'Company', species: 'Species', weight: 'Weight', farm: 'Farm', destination: 'Destination', generated: 'Generated', notAvailable: 'Not available', verification: 'Verification', verified: 'Document digitally verified.', pendingVerification: 'Document pending verification.', method: 'Method', pendingAnchor: 'Pending anchor', signature: 'Signature', inspection: 'Inspection', detected: 'Detected', notDetected: 'Not detected', confidence: 'Confidence', lesions: 'Lesions', metabisulfite: 'Metabisulfite', range: 'Range', noInspection: 'No inspection available.', marketStatus: 'Market status', noObservations: 'No observations.', healthTrace: 'Sanitary traceability', noHealthRecords: 'No sanitary records are available for this lot.', healthVerified: 'Sanitary control verified', fit: 'Fit', notFit: 'Not fit',
+    report: 'Public report for lot', description: 'Digital pre-export control and sanitary traceability evidence generated by Pristino.', superseded: 'This report was replaced by a newer version.', lotData: 'Lot data', company: 'Company', species: 'Species', weight: 'Weight', farm: 'Farm', destination: 'Destination', generated: 'Generated', notAvailable: 'Not available', verification: 'Verification', verified: 'Document digitally verified.', pendingVerification: 'Document pending verification.', method: 'Method', pendingAnchor: 'Pending anchor', signature: 'Signature', inspection: 'Inspection', source: 'Source', evidence: 'WSSV evidence', detected: 'Detected', notDetected: 'Not detected', confidence: 'Confidence', lesions: 'Lesions', metabisulfite: 'Metabisulfite', range: 'Range', noInspection: 'No inspection available.', marketStatus: 'Market status', noObservations: 'No observations.', healthTrace: 'Sanitary traceability', noHealthRecords: 'No sanitary records are available for this lot.', healthVerified: 'Sanitary control verified', fit: 'Fit', notFit: 'Not fit',
   },
   ja: {
-    report: 'ロット公開レポート', description: 'Pristino が生成した輸出前管理および衛生トレーサビリティのデジタル証拠です。', lotData: 'ロット情報', company: '会社', species: '品種', weight: '重量', farm: '養殖場', destination: '仕向地', generated: '作成日時', notAvailable: '利用不可', verification: '検証', verified: '文書はデジタル検証済みです。', pendingVerification: '文書は検証待ちです。', method: '方式', pendingAnchor: 'アンカー待ち', signature: '署名', inspection: '検査', detected: '検出', notDetected: '未検出', confidence: '信頼度', lesions: '病変', metabisulfite: 'メタ重亜硫酸塩', range: '範囲', noInspection: '検査情報がありません。', marketStatus: '市場別判定', noObservations: '特記事項なし。', healthTrace: '衛生トレーサビリティ', noHealthRecords: 'このロットには衛生記録がありません。', healthVerified: '衛生管理確認済み', fit: '適格', notFit: '不適格',
+    report: 'ロット公開レポート', description: 'Pristino が生成した輸出前管理および衛生トレーサビリティのデジタル証拠です。', superseded: 'このレポートは新しいバージョンに置き換えられました。', lotData: 'ロット情報', company: '会社', species: '品種', weight: '重量', farm: '養殖場', destination: '仕向地', generated: '作成日時', notAvailable: '利用不可', verification: '検証', verified: '文書はデジタル検証済みです。', pendingVerification: '文書は検証待ちです。', method: '方式', pendingAnchor: 'アンカー待ち', signature: '署名', inspection: '検査', source: 'ソース', evidence: 'WSSV証拠', detected: '検出', notDetected: '未検出', confidence: '信頼度', lesions: '病変', metabisulfite: 'メタ重亜硫酸塩', range: '範囲', noInspection: '検査情報がありません。', marketStatus: '市場別判定', noObservations: '特記事項なし。', healthTrace: '衛生トレーサビリティ', noHealthRecords: 'このロットには衛生記録がありません。', healthVerified: '衛生管理確認済み', fit: '適格', notFit: '不適格',
   },
   zh: {
-    report: '批次公开报告', description: '由 Pristino 生成的出口前控制和卫生追溯数字证明。', lotData: '批次数据', company: '公司', species: '品种', weight: '重量', farm: '养殖场', destination: '目的地', generated: '生成时间', notAvailable: '不可用', verification: '验证', verified: '文件已完成数字验证。', pendingVerification: '文件等待验证。', method: '方式', pendingAnchor: '等待锚定', signature: '签名', inspection: '检查', detected: '已检出', notDetected: '未检出', confidence: '置信度', lesions: '病变', metabisulfite: '焦亚硫酸盐', range: '范围', noInspection: '暂无检查结果。', marketStatus: '市场状态', noObservations: '无备注。', healthTrace: '卫生追溯', noHealthRecords: '该批次暂无卫生记录。', healthVerified: '卫生控制已验证', fit: '适岗', notFit: '不适岗',
+    report: '批次公开报告', description: '由 Pristino 生成的出口前控制和卫生追溯数字证明。', superseded: '此报告已被较新的版本取代。', lotData: '批次数据', company: '公司', species: '品种', weight: '重量', farm: '养殖场', destination: '目的地', generated: '生成时间', notAvailable: '不可用', verification: '验证', verified: '文件已完成数字验证。', pendingVerification: '文件等待验证。', method: '方式', pendingAnchor: '等待锚定', signature: '签名', inspection: '检查', source: '来源', evidence: 'WSSV证据', detected: '已检出', notDetected: '未检出', confidence: '置信度', lesions: '病变', metabisulfite: '焦亚硫酸盐', range: '范围', noInspection: '暂无检查结果。', marketStatus: '市场状态', noObservations: '无备注。', healthTrace: '卫生追溯', noHealthRecords: '该批次暂无卫生记录。', healthVerified: '卫生控制已验证', fit: '适岗', notFit: '不适岗',
   },
 } as const;
 

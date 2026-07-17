@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Market } from '@prisma/client';
+import { Market, TrafficLight } from '@prisma/client';
+import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateMarketRuleDto } from './dto/update-market-rule.dto';
 
@@ -63,21 +64,52 @@ export class MarketRulesService {
     return rule;
   }
 
-  async update(market: Market, dto: UpdateMarketRuleDto) {
+  async update(
+    market: Market,
+    dto: UpdateMarketRuleDto,
+    requestUser: AuthenticatedUser,
+  ) {
     await this.ensureDefaults();
     await this.findOne(market);
 
-    return this.prisma.marketRule.update({
-      where: { market },
-      data: {
-        market: dto.market,
-        name: dto.name,
-        maxMetabisulfitePpm: dto.maxMetabisulfitePpm,
-        wssvRequired: dto.wssvRequired,
-        wssvTolerance: dto.wssvTolerance,
-        notes: dto.notes,
-        isActive: dto.isActive,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const rule = await tx.marketRule.update({
+        where: { market },
+        data: {
+          name: dto.name,
+          maxMetabisulfitePpm: dto.maxMetabisulfitePpm,
+          wssvRequired: dto.wssvRequired,
+          wssvTolerance: dto.wssvTolerance,
+          notes: dto.notes,
+          regulatoryVersion: dto.regulatoryVersion,
+          sourceUrl: dto.sourceUrl,
+          effectiveAt: dto.effectiveAt ? new Date(dto.effectiveAt) : undefined,
+          isActive: dto.isActive,
+          updatedBy: requestUser.sub,
+        },
+      });
+      const affectedStatuses = await tx.lotMarketStatus.findMany({
+        where: { market },
+        select: { lotId: true },
+      });
+      const affectedLotIds = [
+        ...new Set(affectedStatuses.map((status) => status.lotId)),
+      ];
+      await tx.lotMarketStatus.updateMany({
+        where: { market },
+        data: {
+          trafficLight: TrafficLight.YELLOW,
+          reason: 'Market rule changed; inspection recalculation is required.',
+          inspectionId: null,
+        },
+      });
+      if (affectedLotIds.length) {
+        await tx.report.updateMany({
+          where: { lotId: { in: affectedLotIds }, supersededAt: null },
+          data: { supersededAt: new Date() },
+        });
+      }
+      return rule;
     });
   }
 
