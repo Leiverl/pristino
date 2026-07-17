@@ -40,6 +40,8 @@ Swagger: `https://pristino-production.up.railway.app/docs`
 
 El dashboard está preparado para Vercel. Ver `DEPLOY_VERCEL.md`.
 
+Dashboard desplegado: `https://pristino-dashboard.vercel.app`
+
 El avance y los insumos externos pendientes estan documentados en `ESTADO_IMPLEMENTACION.md`.
 
 ## Limitacion Cientifica

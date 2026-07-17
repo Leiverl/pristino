@@ -44,7 +44,7 @@ Falta cargar en Railway:
 
 ### Railway
 
-El API está publicado en `https://pristino-production.up.railway.app`. El worker queda pendiente y `railway-worker.json` define su build, start y healthcheck. El dashboard se desplegará en Vercel.
+El API está publicado en `https://pristino-production.up.railway.app`. El dashboard está publicado en `https://pristino-dashboard.vercel.app`. El worker queda pendiente y `railway-worker.json` define su build, start y healthcheck.
 
 ### Polygon
 

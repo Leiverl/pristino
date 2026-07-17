@@ -86,9 +86,10 @@ export class ReportsService {
       .update(JSON.stringify(reportPayload))
       .digest('hex');
 
-    const publicReportBaseUrl =
+    const publicReportBaseUrl = (
       this.configService.get<string>('PUBLIC_REPORT_BASE_URL') ??
-      'http://localhost:3000/public/report';
+      'http://localhost:3000/public/report'
+    ).replace(/\/+$/, '');
     const publicReportUrl = `${publicReportBaseUrl}/${hash}`;
 
     const qrData = JSON.stringify({

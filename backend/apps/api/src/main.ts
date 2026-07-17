@@ -10,15 +10,19 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const expressApp = app.getHttpAdapter().getInstance() as {
     set: (name: string, value: unknown) => void;
+    disable: (name: string) => void;
   };
   expressApp.set('trust proxy', 1);
+  expressApp.disable('x-powered-by');
 
-  const corsOrigins = process.env.CORS_ORIGINS?.split(',')
+  const corsOrigins = (
+    process.env.CORS_ORIGINS?.split(',') ?? ['http://localhost:3000']
+  )
     .map((origin) => origin.trim())
     .filter(Boolean);
 
   app.enableCors({
-    origin: corsOrigins?.length ? corsOrigins : true,
+    origin: corsOrigins,
     credentials: true,
   });
   app.use(
@@ -59,7 +63,13 @@ function validateProductionEnvironment() {
     return;
   }
 
-  const requiredSecrets = ['DATABASE_URL', 'JWT_SECRET', 'JWT_REFRESH_SECRET'];
+  const requiredSecrets = [
+    'DATABASE_URL',
+    'JWT_SECRET',
+    'JWT_REFRESH_SECRET',
+    'CORS_ORIGINS',
+    'PUBLIC_REPORT_BASE_URL',
+  ];
   const missing = requiredSecrets.filter((name) => !process.env[name]);
 
   if (missing.length) {
