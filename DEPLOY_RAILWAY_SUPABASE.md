@@ -90,11 +90,12 @@ Ya preparado para:
 - lab webhook
 - PoESig base
 
-## 7. Siguiente Paso Natural
+## 7. Servicios Adicionales
 
-Desplegar tambien el dashboard y apuntarlo a la URL publica del API.
+El dashboard se despliega en Vercel siguiendo `DEPLOY_VERCEL.md`.
 
-Para servicios adicionales del mismo repositorio, configurar en Railway:
+Para desplegar el worker en Railway, configurar el config path:
 
-- Dashboard config path: `/railway-dashboard.json`
-- Worker config path: `/railway-worker.json`
+```text
+/railway-worker.json
+```

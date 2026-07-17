@@ -44,7 +44,7 @@ Falta cargar en Railway:
 
 ### Railway
 
-El deploy queda pendiente por decision del propietario. `railway.json` ya define build, pre-deploy, start y healthcheck.
+El API está publicado en `https://pristino-production.up.railway.app`. El worker queda pendiente y `railway-worker.json` define su build, start y healthcheck. El dashboard se desplegará en Vercel.
 
 ### Polygon
 
