@@ -93,3 +93,8 @@ Ya preparado para:
 ## 7. Siguiente Paso Natural
 
 Desplegar tambien el dashboard y apuntarlo a la URL publica del API.
+
+Para servicios adicionales del mismo repositorio, configurar en Railway:
+
+- Dashboard config path: `/railway-dashboard.json`
+- Worker config path: `/railway-worker.json`
