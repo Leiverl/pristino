@@ -50,7 +50,9 @@ type PublicReport = {
   };
 };
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+const apiUrl =
+  process.env.NEXT_PUBLIC_API_URL ??
+  'https://pristino-production.up.railway.app';
 
 export default async function PublicReportPage({ params }: PublicReportPageProps) {
   const { hash } = await params;

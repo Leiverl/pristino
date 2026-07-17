@@ -81,7 +81,9 @@ type AuthResponse = {
   user: User;
 };
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ??
+  'https://pristino-production.up.railway.app';
 const TOKEN_STORAGE_KEY = 'pristino_dashboard_token';
 const REFRESH_TOKEN_STORAGE_KEY = 'pristino_dashboard_refresh_token';
 let refreshPromise: Promise<AuthResponse | null> | null = null;

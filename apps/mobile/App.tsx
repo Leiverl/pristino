@@ -85,7 +85,7 @@ type AnchorResponse = {
   signature: string | null;
 };
 
-const defaultApiUrl = 'http://localhost:3001';
+const defaultApiUrl = 'https://pristino-production.up.railway.app';
 const accessTokenKey = 'pristino_access_token';
 const refreshTokenKey = 'pristino_refresh_token';
 let mobileRefreshPromise: Promise<AuthResponse | null> | null = null;
