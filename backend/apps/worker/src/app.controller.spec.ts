@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { MaintenanceService } from './maintenance.service';
 import { PrismaService } from './prisma.service';
 
 describe('AppController', () => {
@@ -13,7 +14,18 @@ describe('AppController', () => {
         AppService,
         {
           provide: PrismaService,
-          useValue: { $queryRaw: jest.fn() },
+          useValue: { $queryRaw: jest.fn().mockResolvedValue([{ count: 0 }]) },
+        },
+        {
+          provide: MaintenanceService,
+          useValue: {
+            getStatus: jest.fn().mockReturnValue({
+              lastStartedAt: null,
+              lastSucceededAt: null,
+              lastDeletedCount: 0,
+              lastError: null,
+            }),
+          },
         },
       ],
     }).compile();
@@ -25,8 +37,16 @@ describe('AppController', () => {
     it('should return the setup overview', () => {
       expect(appController.getOverview()).toEqual({
         service: 'pristino-worker',
-        phase: 'setup',
-        status: 'idle',
+        phase: 'maintenance',
+        status: 'running',
+      });
+    });
+
+    it('reports database-backed health', async () => {
+      await expect(appController.getHealth()).resolves.toMatchObject({
+        service: 'pristino-worker',
+        status: 'healthy',
+        database: 'connected',
       });
     });
   });

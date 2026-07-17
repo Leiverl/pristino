@@ -3,6 +3,7 @@ import type { Request } from 'express';
 
 export type AuthenticatedUser = {
   sub: string;
+  sid: string;
   email: string;
   role: Role;
   companyId: string | null;

@@ -5,7 +5,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InspectionStatus, Prisma, ResultSource, Role } from '@prisma/client';
+import {
+  InspectionStatus,
+  LabResultSource,
+  Prisma,
+  ResultSource,
+  Role,
+} from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { SemaphoreService } from '../semaphore/semaphore.service';
@@ -186,12 +192,19 @@ export class InspectionsService {
 
     this.assertCanAccessCompany(inspection.lot.companyId, requestUser);
 
-    return this.applyLabResult(id, dto);
+    return this.applyLabResult(id, dto, requestUser.sub);
   }
 
-  async applyLabResult(id: string, dto: UpdateLabConfirmationDto) {
+  async applyLabResult(
+    id: string,
+    dto: UpdateLabConfirmationDto,
+    verifiedById: string,
+  ) {
     return this.prisma.$transaction((tx) =>
-      this.applyLabResultInTransaction(id, dto, tx),
+      this.applyLabResultInTransaction(id, dto, tx, {
+        source: LabResultSource.UNVERIFIED_MANUAL,
+        verifiedById,
+      }),
     );
   }
 
@@ -199,16 +212,30 @@ export class InspectionsService {
     id: string,
     dto: UpdateLabConfirmationDto,
     tx: Prisma.TransactionClient,
-    preventOverwrite = false,
+    context: {
+      source: LabResultSource;
+      preventOverwrite?: boolean;
+      webhookEventId?: string;
+      verifiedById?: string;
+    },
   ) {
     const inspection = await tx.inspection.findUnique({ where: { id } });
     if (!inspection) {
       throw new NotFoundException('Inspection not found.');
     }
 
-    if (preventOverwrite && inspection.labConfirmed) {
+    if (context.preventOverwrite && inspection.labConfirmed) {
       throw new ConflictException(
         'This inspection already has a confirmed laboratory result.',
+      );
+    }
+
+    if (
+      inspection.labConfirmed &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK
+    ) {
+      throw new ConflictException(
+        'Signed laboratory evidence cannot be replaced through manual entry.',
       );
     }
 
@@ -232,6 +259,9 @@ export class InspectionsService {
         labWssvResult: dto.labWssvResult,
         labReportRef: dto.labReportRef,
         labConfirmedAt: labConfirmed ? new Date() : null,
+        labResultSource: labConfirmed ? context.source : null,
+        labWebhookEventId: labConfirmed ? context.webhookEventId : null,
+        labVerifiedById: labConfirmed ? context.verifiedById : null,
       },
     });
     await tx.report.updateMany({
@@ -280,7 +310,33 @@ export class InspectionsService {
   }
 
   private validateSource(dto: CreateInspectionDto) {
+    if (
+      dto.metabisulfiteMin !== undefined &&
+      dto.metabisulfiteMax !== undefined &&
+      dto.metabisulfiteMin > dto.metabisulfiteMax
+    ) {
+      throw new BadRequestException(
+        'Metabisulfite minimum cannot exceed maximum.',
+      );
+    }
+    if (
+      dto.metabisulfiteEstimated !== undefined &&
+      ((dto.metabisulfiteMin !== undefined &&
+        dto.metabisulfiteEstimated < dto.metabisulfiteMin) ||
+        (dto.metabisulfiteMax !== undefined &&
+          dto.metabisulfiteEstimated > dto.metabisulfiteMax))
+    ) {
+      throw new BadRequestException(
+        'Metabisulfite estimate must be inside the declared range.',
+      );
+    }
+
     const source = dto.source ?? ResultSource.MANUAL;
+    if (source === ResultSource.MODEL_VALIDATED) {
+      throw new BadRequestException(
+        'Validated model provenance can only be assigned by a trusted server-side inference pipeline.',
+      );
+    }
     if (
       source === ResultSource.MANUAL &&
       (dto.wssvModelVersion || dto.metabisulfiteModelVersion)

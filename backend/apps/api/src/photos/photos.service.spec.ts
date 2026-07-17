@@ -8,6 +8,7 @@ import { PhotosService } from './photos.service';
 describe('PhotosService', () => {
   const requestUser: AuthenticatedUser = {
     sub: 'user-1',
+    sid: 'session-1',
     email: 'user@example.com',
     name: 'User',
     role: Role.SUPERVISOR,

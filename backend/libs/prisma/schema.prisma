@@ -123,6 +123,11 @@ enum ResultSource {
   MODEL_VALIDATED
 }
 
+enum LabResultSource {
+  UNVERIFIED_MANUAL
+  SIGNED_WEBHOOK
+}
+
 model Inspection {
   id                        String           @id @default(cuid())
   clientRequestId           String?          @unique
@@ -144,6 +149,9 @@ model Inspection {
   labWssvResult             Boolean?
   labReportRef              String?
   labConfirmedAt            DateTime?
+  labResultSource           LabResultSource?
+  labWebhookEventId         String?
+  labVerifiedById           String?
   conductedAt               DateTime         @default(now())
   createdAt                 DateTime         @default(now())
   updatedAt                 DateTime         @updatedAt
@@ -156,6 +164,7 @@ model Inspection {
   @@index([lotId])
   @@index([photoId])
   @@index([conductedById])
+  @@index([labWebhookEventId])
 }
 
 enum Market {

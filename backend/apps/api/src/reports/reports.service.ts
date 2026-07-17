@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Role } from '@prisma/client';
+import { LabResultSource, Role } from '@prisma/client';
 import { createHash, randomUUID, verify as verifySignature } from 'crypto';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
@@ -15,8 +15,15 @@ import { SemaphoreService } from '../semaphore/semaphore.service';
 import { StorageService } from '../storage/storage.service';
 
 type ReportSnapshot = {
-  version: 2;
+  version: 3;
   generatedAt: string;
+  disclaimer: {
+    version: 'PRISTINO-SCI-1';
+    es: string;
+    en: string;
+    ja: string;
+    zh: string;
+  };
   lot: {
     id: string;
     batchCode: string;
@@ -43,6 +50,7 @@ type ReportSnapshot = {
     labMetabisulfite: number | null;
     labReportRef: string | null;
     labConfirmedAt: string | null;
+    labResultSource: string | null;
     effectiveWssv: boolean | null;
     effectiveWssvSource: 'LABORATORY' | 'SCREENING';
     effectiveMetabisulfite: number | null;
@@ -66,6 +74,14 @@ type ReportSnapshot = {
     recordedAt: string;
   }>;
 };
+
+const SCIENTIFIC_DISCLAIMER = {
+  version: 'PRISTINO-SCI-1',
+  es: 'El cribado visual de metabisulfito no es una medicion quimica. Solo un resultado de laboratorio firmado constituye evidencia analitica; el estado por mercado depende ademas de reglas regulatorias verificadas.',
+  en: 'Visual metabisulfite screening is not a chemical measurement. Only a signed laboratory result constitutes analytical evidence, and market status also depends on verified regulatory rules.',
+  ja: 'メタ重亜硫酸塩の目視スクリーニングは化学測定ではありません。署名済みの検査機関結果のみが分析証拠となり、市場判定には検証済みの規制ルールも必要です。',
+  zh: '焦亚硫酸盐目视筛查并非化学测量。只有经签名的实验室结果才构成分析证据，市场判定还必须依据经核验的监管规则。',
+} as const;
 
 @Injectable()
 export class ReportsService {
@@ -118,13 +134,18 @@ export class ReportsService {
 
     const inspection = lot.inspections[0];
     const hasLabWssv =
-      inspection.labConfirmed === true && inspection.labWssvResult !== null;
+      inspection.labConfirmed === true &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
+      inspection.labWssvResult !== null;
     const hasLabMetabisulfite =
-      inspection.labConfirmed === true && inspection.labMetabisulfite !== null;
+      inspection.labConfirmed === true &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
+      inspection.labMetabisulfite !== null;
     const generatedAt = new Date();
     const snapshot: ReportSnapshot = {
-      version: 2,
+      version: 3,
       generatedAt: generatedAt.toISOString(),
+      disclaimer: SCIENTIFIC_DISCLAIMER,
       lot: {
         id: lot.id,
         batchCode: lot.batchCode,
@@ -155,13 +176,14 @@ export class ReportsService {
         labMetabisulfite: inspection.labMetabisulfite,
         labReportRef: inspection.labReportRef,
         labConfirmedAt: inspection.labConfirmedAt?.toISOString() ?? null,
+        labResultSource: inspection.labResultSource,
         effectiveWssv: hasLabWssv
           ? inspection.labWssvResult
           : inspection.wssvDetected,
         effectiveWssvSource: hasLabWssv ? 'LABORATORY' : 'SCREENING',
         effectiveMetabisulfite: hasLabMetabisulfite
           ? inspection.labMetabisulfite
-          : inspection.metabisulfiteEstimated,
+          : (inspection.metabisulfiteMax ?? inspection.metabisulfiteEstimated),
         effectiveMetabisulfiteSource: hasLabMetabisulfite
           ? 'LABORATORY'
           : 'SCREENING',
@@ -308,6 +330,7 @@ export class ReportsService {
       generatedAt: report.generatedAt,
       supersededAt: report.supersededAt,
       qrImageUrl: report.qrImageUrl,
+      disclaimer: snapshot.disclaimer,
       lot: {
         batchCode: snapshot.lot.batchCode,
         species: snapshot.lot.species,
@@ -333,6 +356,7 @@ export class ReportsService {
             metabisulfiteMin: snapshot.inspection.metabisulfiteMin,
             metabisulfiteMax: snapshot.inspection.metabisulfiteMax,
             labConfirmed: snapshot.inspection.labConfirmed,
+            labResultSource: snapshot.inspection.labResultSource,
             labWssvResult: snapshot.inspection.labWssvResult,
             labMetabisulfite: snapshot.inspection.labMetabisulfite,
             effectiveWssv: snapshot.inspection.effectiveWssv,
@@ -384,6 +408,9 @@ export class ReportsService {
       return false;
     }
     try {
+      if (!signedDataMatches(anchor.signedData, expectedContentHash)) {
+        return false;
+      }
       return verifySignature(
         null,
         Buffer.from(anchor.signedData),
@@ -431,6 +458,9 @@ export class ReportsService {
         `Laboratorio confirmado: ${payload.inspection.labConfirmed ? 'Si' : 'No'}`,
       );
       document.moveDown();
+      document.fontSize(10).fillColor('#92400e').text(payload.disclaimer.es);
+      document.moveDown();
+      document.fillColor('#0f172a');
       document.fontSize(14).text('Semaforo por mercado');
       for (const status of payload.markets) {
         document
@@ -479,4 +509,22 @@ function integrityHash(snapshotHash: string, pdfHash: string) {
 function formatBoolean(value: boolean | null) {
   if (value === null) return 'N/A';
   return value ? 'Detectado' : 'No detectado';
+}
+
+function signedDataMatches(signedData: string, expectedHash: string) {
+  try {
+    const payload = JSON.parse(signedData) as {
+      method?: unknown;
+      hash?: unknown;
+      signedAt?: unknown;
+    };
+    return (
+      payload.method === 'POESIG' &&
+      payload.hash === expectedHash &&
+      typeof payload.signedAt === 'string' &&
+      !Number.isNaN(Date.parse(payload.signedAt))
+    );
+  } catch {
+    return false;
+  }
 }

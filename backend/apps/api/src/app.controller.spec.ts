@@ -14,7 +14,7 @@ describe('AppController', () => {
         {
           provide: PrismaService,
           useValue: {
-            $queryRaw: jest.fn(),
+            $queryRaw: jest.fn().mockResolvedValue([{ count: 0 }]),
           },
         },
       ],
@@ -29,6 +29,14 @@ describe('AppController', () => {
         service: 'pristino-api',
         phase: 'core-platform',
         status: 'ok',
+      });
+    });
+
+    it('reports database-backed health', async () => {
+      await expect(appController.getHealth()).resolves.toEqual({
+        service: 'pristino-api',
+        status: 'healthy',
+        database: 'connected',
       });
     });
   });

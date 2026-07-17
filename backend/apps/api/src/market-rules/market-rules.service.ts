@@ -83,7 +83,12 @@ export class MarketRulesService {
           notes: dto.notes,
           regulatoryVersion: dto.regulatoryVersion,
           sourceUrl: dto.sourceUrl,
-          effectiveAt: dto.effectiveAt ? new Date(dto.effectiveAt) : undefined,
+          effectiveAt:
+            dto.effectiveAt === null
+              ? null
+              : dto.effectiveAt
+                ? new Date(dto.effectiveAt)
+                : undefined,
           isActive: dto.isActive,
           updatedBy: requestUser.sub,
         },

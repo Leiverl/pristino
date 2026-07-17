@@ -54,18 +54,23 @@ type MarketRule = {
   wssvRequired: boolean;
   wssvTolerance: string | null;
   notes: string | null;
+  regulatoryVersion: string;
+  sourceUrl: string | null;
+  effectiveAt: string | null;
   isActive: boolean;
 };
 
 type Inspection = {
   id: string;
   status: string;
+  source: string;
   wssvDetected: boolean | null;
   metabisulfiteEstimated: number | null;
   labConfirmed: boolean | null;
   labMetabisulfite: number | null;
   labWssvResult: boolean | null;
   labReportRef: string | null;
+  labResultSource: string | null;
   lot: {
     id: string;
     batchCode: string;
@@ -323,7 +328,7 @@ export function DashboardShell() {
 
   async function handleUpdateRule(
     market: string,
-    payload: Partial<Pick<MarketRule, 'maxMetabisulfitePpm' | 'wssvRequired' | 'isActive' | 'notes'>>,
+    payload: Partial<Pick<MarketRule, 'maxMetabisulfitePpm' | 'wssvRequired' | 'isActive' | 'notes' | 'regulatoryVersion' | 'sourceUrl' | 'effectiveAt'>>,
   ) {
     if (!token) {
       return;
@@ -723,13 +728,17 @@ export function DashboardShell() {
                             : 'bg-amber-500/15 text-amber-300'
                         }`}
                       >
-                        {inspection.labConfirmed ? 'Confirmado' : 'Pendiente'}
+                          {inspection.labResultSource === 'SIGNED_WEBHOOK'
+                            ? 'Laboratorio firmado'
+                            : inspection.labConfirmed
+                              ? 'Entrada no verificada'
+                              : 'Pendiente'}
                       </span>
                     </div>
 
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       <MetricCard
-                        label="ML metabisulfito"
+                        label={`${formatInspectionSource(inspection.source)} metabisulfito`}
                         value={
                           inspection.metabisulfiteEstimated !== null &&
                           inspection.metabisulfiteEstimated !== undefined
@@ -747,7 +756,7 @@ export function DashboardShell() {
                         }
                       />
                       <MetricCard
-                        label="ML WSSV"
+                        label={`${formatInspectionSource(inspection.source)} WSSV`}
                         value={
                           inspection.wssvDetected === null
                             ? 'N/A'
@@ -889,11 +898,25 @@ function MarketRuleCard({
   canEdit: boolean;
   onSave: (
     market: string,
-    payload: Partial<Pick<MarketRule, 'maxMetabisulfitePpm' | 'wssvRequired' | 'isActive' | 'notes'>>,
+    payload: Partial<
+      Pick<
+        MarketRule,
+        | 'maxMetabisulfitePpm'
+        | 'wssvRequired'
+        | 'isActive'
+        | 'notes'
+        | 'regulatoryVersion'
+        | 'sourceUrl'
+        | 'effectiveAt'
+      >
+    >,
   ) => void;
 }) {
   const [ppm, setPpm] = useState(rule.maxMetabisulfitePpm?.toString() ?? '');
   const [notes, setNotes] = useState(rule.notes ?? '');
+  const [regulatoryVersion, setRegulatoryVersion] = useState(rule.regulatoryVersion);
+  const [sourceUrl, setSourceUrl] = useState(rule.sourceUrl ?? '');
+  const [effectiveAt, setEffectiveAt] = useState(rule.effectiveAt?.slice(0, 10) ?? '');
   const [wssvRequired, setWssvRequired] = useState(rule.wssvRequired);
   const [isActive, setIsActive] = useState(rule.isActive);
 
@@ -912,6 +935,9 @@ function MarketRuleCard({
       <div className="mt-4 grid gap-3">
         <Field label="Limite ppm" type="number" value={ppm} onChange={setPpm} />
         <Field label="Notas" value={notes} onChange={setNotes} />
+        <Field label="Version regulatoria" value={regulatoryVersion} onChange={setRegulatoryVersion} />
+        <Field label="Fuente oficial" type="url" value={sourceUrl} onChange={setSourceUrl} />
+        <Field label="Vigente desde" type="date" value={effectiveAt} onChange={setEffectiveAt} />
         <label className="flex items-center gap-3 text-sm text-slate-300">
           <input checked={wssvRequired} type="checkbox" onChange={() => setWssvRequired((value) => !value)} />
           Requiere WSSV limpio
@@ -930,6 +956,9 @@ function MarketRuleCard({
             onSave(rule.market, {
               maxMetabisulfitePpm: ppm ? Number(ppm) : null,
               notes,
+              regulatoryVersion,
+              sourceUrl: sourceUrl || null,
+              effectiveAt: effectiveAt ? new Date(`${effectiveAt}T00:00:00.000Z`).toISOString() : null,
               wssvRequired,
               isActive,
             })
@@ -1029,4 +1058,10 @@ async function refreshAccessToken() {
   window.localStorage.setItem(TOKEN_STORAGE_KEY, refreshed.accessToken);
   window.localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshed.refreshToken);
   return refreshed;
+}
+
+function formatInspectionSource(source: string) {
+  if (source === 'MODEL_VALIDATED') return 'Modelo validado';
+  if (source === 'MODEL_UNVALIDATED') return 'Cribado no validado';
+  return 'Entrada manual';
 }

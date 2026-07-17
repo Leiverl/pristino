@@ -1,31 +1,39 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { MaintenanceService } from './maintenance.service';
 import { PrismaService } from './prisma.service';
 
 @Injectable()
 export class AppService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly maintenance: MaintenanceService,
+  ) {}
 
   getOverview() {
     return {
       service: 'pristino-worker',
-      phase: 'setup',
-      status: 'idle',
+      phase: 'maintenance',
+      status: 'running',
     };
   }
 
   async getHealth() {
-    let database = 'disconnected';
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
-      database = 'connected';
+      await this.prisma.$queryRaw`SELECT COUNT(*)::int FROM "AuthSession"`;
     } catch {
-      database = 'disconnected';
+      throw new ServiceUnavailableException({
+        service: 'pristino-worker',
+        status: 'degraded',
+        database: 'disconnected',
+        maintenance: this.maintenance.getStatus(),
+      });
     }
 
     return {
       service: 'pristino-worker',
-      status: database === 'connected' ? 'healthy' : 'degraded',
-      database,
+      status: 'healthy',
+      database: 'connected',
+      maintenance: this.maintenance.getStatus(),
     };
   }
 }

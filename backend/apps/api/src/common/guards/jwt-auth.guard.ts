@@ -35,36 +35,51 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Missing bearer token.');
     }
 
-    let payload: { sub?: string };
+    let payload: { sub?: string; sid?: string };
 
     try {
-      payload = await this.jwtService.verifyAsync<{ sub?: string }>(token);
+      payload = await this.jwtService.verifyAsync<{
+        sub?: string;
+        sid?: string;
+      }>(token);
     } catch {
       throw new UnauthorizedException('Invalid or expired token.');
     }
 
-    if (!payload.sub) {
+    if (!payload.sub || !payload.sid) {
       throw new UnauthorizedException('Invalid or expired token.');
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        companyId: true,
-        isActive: true,
-      },
-    });
+    const [user, session] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          companyId: true,
+          isActive: true,
+        },
+      }),
+      this.prisma.authSession.findFirst({
+        where: {
+          id: payload.sid,
+          userId: payload.sub,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      }),
+    ]);
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('User is no longer active.');
+    if (!user || !user.isActive || !session) {
+      throw new UnauthorizedException('User or session is no longer active.');
     }
 
     request.user = {
       sub: user.id,
+      sid: session.id,
       email: user.email,
       name: user.name,
       role: user.role,

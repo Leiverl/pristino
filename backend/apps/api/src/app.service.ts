@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from './prisma/prisma.service';
 
 @Injectable()
@@ -14,19 +14,20 @@ export class AppService {
   }
 
   async getHealth() {
-    let database = 'disconnected';
-
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
-      database = 'connected';
+      await this.prisma.$queryRaw`SELECT COUNT(*)::int FROM "AuthSession"`;
     } catch {
-      database = 'disconnected';
+      throw new ServiceUnavailableException({
+        service: 'pristino-api',
+        status: 'degraded',
+        database: 'disconnected',
+      });
     }
 
     return {
       service: 'pristino-api',
-      status: database === 'connected' ? 'healthy' : 'degraded',
-      database,
+      status: 'healthy',
+      database: 'connected',
     };
   }
 }

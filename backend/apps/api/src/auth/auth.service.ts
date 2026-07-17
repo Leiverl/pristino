@@ -211,11 +211,14 @@ export class AuthService {
       },
     });
 
-    const accessToken = await this.jwtService.signAsync(payload, {
-      secret:
-        this.configService.get<string>('JWT_SECRET') ?? 'pristino-dev-secret',
-      expiresIn: '15m',
-    });
+    const accessToken = await this.jwtService.signAsync(
+      { ...payload, sid: session.id },
+      {
+        secret:
+          this.configService.get<string>('JWT_SECRET') ?? 'pristino-dev-secret',
+        expiresIn: '15m',
+      },
+    );
     const refreshToken = await this.jwtService.signAsync(
       { sub: user.id, sid: session.id },
       {

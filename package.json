@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "npm@11.12.1",
+  "engines": {
+    "node": "24.x"
+  },
   "workspaces": [
     "apps/*",
     "backend/apps/*",
@@ -24,7 +27,8 @@
     "prisma:generate": "npm run generate --workspace @pristino/prisma",
     "prisma:push": "npm run db:push --workspace @pristino/prisma",
     "prisma:migrate:deploy": "npm run migrate:deploy --workspace @pristino/prisma",
-    "prisma:seed": "npm run seed --workspace @pristino/prisma"
+    "prisma:seed": "npm run seed --workspace @pristino/prisma",
+    "smoke:production": "node scripts/production-smoke.mjs"
   },
   "devDependencies": {
     "turbo": "^2.5.8"

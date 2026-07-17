@@ -48,9 +48,9 @@ export class UpdateMarketRuleDto {
 
   @IsOptional()
   @IsUrl()
-  sourceUrl?: string;
+  sourceUrl?: string | null;
 
   @IsOptional()
   @IsDateString()
-  effectiveAt?: string;
+  effectiveAt?: string | null;
 }

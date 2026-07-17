@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { LabResultSource, Prisma } from '@prisma/client';
 import { InspectionsService } from '../inspections/inspections.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LabResultDto } from './dto/lab-result.dto';
@@ -42,7 +42,11 @@ export class WebhooksService {
             labReportRef: dto.labReportRef,
           },
           tx,
-          true,
+          {
+            source: LabResultSource.SIGNED_WEBHOOK,
+            preventOverwrite: true,
+            webhookEventId: event.id,
+          },
         );
         await tx.webhookEvent.update({
           where: { id: event.id },

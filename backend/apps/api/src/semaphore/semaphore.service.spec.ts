@@ -1,5 +1,6 @@
 import {
   InspectionStatus,
+  LabResultSource,
   Market,
   ResultSource,
   TrafficLight,
@@ -13,6 +14,8 @@ const rule = {
   maxMetabisulfitePpm: 100,
   wssvRequired: true,
   regulatoryVersion: 'TEST-1',
+  sourceUrl: 'https://regulator.example/rule',
+  effectiveAt: new Date('2026-01-01T00:00:00.000Z'),
 } as MarketRule;
 
 function inspection(overrides: Partial<Inspection> = {}): Inspection {
@@ -55,6 +58,7 @@ describe('SemaphoreService evidence policy', () => {
         wssvDetected: true,
         metabisulfiteEstimated: 150,
         labConfirmed: true,
+        labResultSource: LabResultSource.SIGNED_WEBHOOK,
         labWssvResult: false,
         labMetabisulfite: 20,
       }),
@@ -62,6 +66,41 @@ describe('SemaphoreService evidence policy', () => {
     });
 
     expect(status.trafficLight).toBe(TrafficLight.GREEN);
+  });
+
+  it('does not trust a manually entered laboratory result', () => {
+    const [status] = service.calculateStatuses({
+      inspection: inspection({
+        labConfirmed: true,
+        labResultSource: LabResultSource.UNVERIFIED_MANUAL,
+        labWssvResult: false,
+        labMetabisulfite: 20,
+      }),
+      rules: [rule],
+    });
+
+    expect(status.trafficLight).toBe(TrafficLight.YELLOW);
+  });
+
+  it('never certifies against an unverified market rule', () => {
+    const [status] = service.calculateStatuses({
+      inspection: inspection({
+        labConfirmed: true,
+        labResultSource: LabResultSource.SIGNED_WEBHOOK,
+        labWssvResult: false,
+        labMetabisulfite: 20,
+      }),
+      rules: [
+        {
+          ...rule,
+          regulatoryVersion: 'UNVERIFIED_DEFAULT',
+          sourceUrl: null,
+        },
+      ],
+    });
+
+    expect(status.trafficLight).toBe(TrafficLight.YELLOW);
+    expect(status.reason).toContain('authoritative');
   });
 
   it('does not treat a missing required WSSV result as clean', () => {

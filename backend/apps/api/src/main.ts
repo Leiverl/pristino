@@ -8,6 +8,7 @@ async function bootstrap() {
   validateProductionEnvironment();
 
   const app = await NestFactory.create(AppModule, { rawBody: true });
+  app.enableShutdownHooks();
   const expressApp = app.getHttpAdapter().getInstance() as {
     set: (name: string, value: unknown) => void;
     disable: (name: string) => void;
@@ -96,6 +97,26 @@ function validateProductionEnvironment() {
 
   if (!process.env.SUPABASE_URL?.startsWith('https://')) {
     throw new Error('SUPABASE_URL must use HTTPS in production.');
+  }
+
+  const blockchainMethod = (
+    process.env.BLOCKCHAIN_METHOD ?? 'POESIG'
+  ).toUpperCase();
+  if (!['POESIG', 'POLYGON'].includes(blockchainMethod)) {
+    throw new Error('BLOCKCHAIN_METHOD must be POESIG or POLYGON.');
+  }
+
+  const blockchainVariables =
+    blockchainMethod === 'POESIG'
+      ? ['POESIG_PRIVATE_KEY_BASE64', 'POESIG_PUBLIC_KEY_BASE64']
+      : ['POLYGON_RPC_URL', 'POLYGON_PRIVATE_KEY'];
+  const missingBlockchainVariables = blockchainVariables.filter(
+    (name) => !process.env[name],
+  );
+  if (missingBlockchainVariables.length) {
+    throw new Error(
+      `Missing ${blockchainMethod} environment variables: ${missingBlockchainVariables.join(', ')}`,
+    );
   }
 }
 

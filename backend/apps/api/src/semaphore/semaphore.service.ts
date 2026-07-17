@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import {
   Prisma,
+  LabResultSource,
   ResultSource,
   Role,
   TrafficLight,
@@ -120,15 +121,19 @@ export class SemaphoreService {
 
   calculateStatuses({ inspection, rules }: MarketStatusInput) {
     const hasLabWssv =
-      inspection.labConfirmed === true && inspection.labWssvResult !== null;
+      inspection.labConfirmed === true &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
+      inspection.labWssvResult !== null;
     const hasLabMetabisulfite =
-      inspection.labConfirmed === true && inspection.labMetabisulfite !== null;
+      inspection.labConfirmed === true &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
+      inspection.labMetabisulfite !== null;
     const effectiveWssv = hasLabWssv
       ? inspection.labWssvResult
       : inspection.wssvDetected;
     const effectiveMetabisulfite = hasLabMetabisulfite
       ? inspection.labMetabisulfite
-      : inspection.metabisulfiteEstimated;
+      : (inspection.metabisulfiteMax ?? inspection.metabisulfiteEstimated);
     const screeningIsValidated =
       inspection.source === ResultSource.MODEL_VALIDATED;
 
@@ -155,6 +160,19 @@ export class SemaphoreService {
           market: rule.market,
           trafficLight: TrafficLight.RED,
           reason: `${capitalize(metabisulfiteSource)} metabisulfite ${effectiveMetabisulfite}ppm exceeds limit ${rule.maxMetabisulfitePpm}ppm.`,
+        };
+      }
+
+      if (
+        rule.regulatoryVersion === 'UNVERIFIED_DEFAULT' ||
+        !rule.sourceUrl ||
+        !rule.effectiveAt
+      ) {
+        return {
+          market: rule.market,
+          trafficLight: TrafficLight.YELLOW,
+          reason:
+            'The configured market rule has not been verified against an authoritative source.',
         };
       }
 

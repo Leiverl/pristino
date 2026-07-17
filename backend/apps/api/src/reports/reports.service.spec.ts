@@ -24,8 +24,15 @@ describe('ReportsService public snapshots', () => {
       supersededAt: null,
       qrImageUrl: null,
       snapshot: {
-        version: 2,
+        version: 3,
         generatedAt: '2026-07-17T12:00:00.000Z',
+        disclaimer: {
+          version: 'PRISTINO-SCI-1',
+          es: 'Limitacion cientifica',
+          en: 'Scientific limitation',
+          ja: 'Scientific limitation',
+          zh: 'Scientific limitation',
+        },
         lot: {
           id: 'lot-1',
           batchCode: 'FROZEN-LOT',
@@ -46,6 +53,7 @@ describe('ReportsService public snapshots', () => {
 
     expect(result.lot.batchCode).toBe('FROZEN-LOT');
     expect(result.lot.lotMarketStatuses[0]?.reason).toBe('Frozen');
+    expect(result.disclaimer.version).toBe('PRISTINO-SCI-1');
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 

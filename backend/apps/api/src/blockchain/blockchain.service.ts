@@ -6,7 +6,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import {
   createHash,
   sign as signPayload,
@@ -118,26 +118,15 @@ export class BlockchainService {
       throw new ServiceUnavailableException('PoESig key pair is invalid.');
     }
 
-    const anchor = await this.prisma.blockchainAnchor.create({
-      data: {
-        contentHash: hash,
-        method: 'POESIG',
-        signature,
-        signedData,
-        publicKey,
-        anchoredAt: signedAt,
-        confirmedAt: signedAt,
-      },
+    return this.persistAnchor(reportId, {
+      contentHash: hash,
+      method: 'POESIG',
+      signature,
+      signedData,
+      publicKey,
+      anchoredAt: signedAt,
+      confirmedAt: signedAt,
     });
-
-    await this.prisma.report.update({
-      where: { id: reportId },
-      data: {
-        blockchainAnchorId: anchor.id,
-      },
-    });
-
-    return anchor;
   }
 
   private async anchorOnPolygon(reportId: string, hash: string) {
@@ -168,23 +157,47 @@ export class BlockchainService {
     const explorer =
       this.configService.get<string>('POLYGON_EXPLORER_URL') ??
       'https://polygonscan.com/tx';
-    const anchor = await this.prisma.blockchainAnchor.create({
-      data: {
-        contentHash: hash,
-        method: 'POLYGON',
-        txHash: transaction.hash,
-        txUrl: `${explorer}/${transaction.hash}`,
-        anchoredAt: new Date(),
-        confirmedAt: new Date(),
-      },
+    return this.persistAnchor(reportId, {
+      contentHash: hash,
+      method: 'POLYGON',
+      txHash: transaction.hash,
+      txUrl: `${explorer}/${transaction.hash}`,
+      anchoredAt: new Date(),
+      confirmedAt: new Date(),
     });
+  }
 
-    await this.prisma.report.update({
-      where: { id: reportId },
-      data: { blockchainAnchorId: anchor.id },
-    });
-
-    return anchor;
+  private async persistAnchor(
+    reportId: string,
+    data: Prisma.BlockchainAnchorUncheckedCreateInput,
+  ) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const anchor = await tx.blockchainAnchor.create({ data });
+        await tx.report.update({
+          where: { id: reportId },
+          data: { blockchainAnchorId: anchor.id },
+        });
+        return anchor;
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const existing = await this.prisma.blockchainAnchor.findUnique({
+          where: { contentHash: data.contentHash },
+        });
+        if (existing) {
+          await this.prisma.report.update({
+            where: { id: reportId },
+            data: { blockchainAnchorId: existing.id },
+          });
+          return existing;
+        }
+      }
+      throw error;
+    }
   }
 
   async findAnchor(id: string, requestUser: AuthenticatedUser) {
@@ -231,6 +244,7 @@ export class BlockchainService {
               anchor.signature,
               anchor.signedData,
               anchor.publicKey,
+              anchor.contentHash,
             ),
     };
   }
@@ -239,12 +253,26 @@ export class BlockchainService {
     signature: string | null,
     signedData: string | null,
     publicKey: string | null,
+    expectedHash: string,
   ) {
     if (!signature || !signedData || !publicKey) {
       return false;
     }
 
     try {
+      const payload = JSON.parse(signedData) as {
+        method?: unknown;
+        hash?: unknown;
+        signedAt?: unknown;
+      };
+      if (
+        payload.method !== 'POESIG' ||
+        payload.hash !== expectedHash ||
+        typeof payload.signedAt !== 'string' ||
+        Number.isNaN(Date.parse(payload.signedAt))
+      ) {
+        return false;
+      }
       return verifySignature(
         null,
         Buffer.from(signedData),
