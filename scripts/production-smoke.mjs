@@ -184,6 +184,12 @@ try {
   assert(public2.blockchainVerification === true, 'Public report 2 anchor is not verified');
   assert(public2.lot.inspections[0].labResultSource === 'SIGNED_WEBHOOK', 'Public lab provenance is missing');
 
+  await request('/auth/logout', {
+    method: 'POST',
+    body: { refreshToken: auth.refreshToken },
+  });
+  await request('/auth/me', { token, expectedStatus: 401 });
+
   console.log(JSON.stringify({
     ok: true,
     runId,
@@ -198,6 +204,7 @@ try {
       'pdf-hash',
       'poesig-verification',
       'public-disclaimer',
+      'immediate-access-revocation',
     ],
   }));
 } catch (error) {
