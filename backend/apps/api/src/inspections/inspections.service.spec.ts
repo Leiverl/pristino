@@ -1,5 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
-import { ResultSource, Role } from '@prisma/client';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { LabResultSource, ResultSource, Role } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { SemaphoreService } from '../semaphore/semaphore.service';
@@ -49,4 +49,154 @@ describe('InspectionsService provenance', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('recalculates semaphore state for an exact idempotent retry', async () => {
+    const existing = existingInspection();
+    const recalculateForInspection = jest
+      .fn()
+      .mockResolvedValue([{ market: 'USA', trafficLight: 'YELLOW' }]);
+    const idempotentService = new InspectionsService(
+      {
+        inspection: { findUnique: jest.fn().mockResolvedValue(existing) },
+      } as unknown as PrismaService,
+      { recalculateForInspection } as unknown as SemaphoreService,
+    );
+
+    const result = await idempotentService.create(
+      {
+        clientRequestId: existing.clientRequestId,
+        lotId: existing.lotId,
+        photoId: existing.photoId,
+        wssvDetected: false,
+      },
+      user,
+    );
+
+    expect(recalculateForInspection).toHaveBeenCalledWith(existing.id);
+    expect(result.marketStatuses).toHaveLength(1);
+  });
+
+  it('rejects reuse of clientRequestId with a different result payload', async () => {
+    const existing = existingInspection();
+    const idempotentService = new InspectionsService(
+      {
+        inspection: { findUnique: jest.fn().mockResolvedValue(existing) },
+      } as unknown as PrismaService,
+      {} as SemaphoreService,
+    );
+
+    await expect(
+      idempotentService.create(
+        {
+          clientRequestId: existing.clientRequestId,
+          lotId: existing.lotId,
+          photoId: existing.photoId,
+          wssvDetected: true,
+        },
+        user,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('lets signed evidence replace manual values and clears absent analytes', async () => {
+    const update = jest.fn().mockResolvedValue({ id: 'inspection-1' });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'inspection-1' }]),
+      inspection: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'inspection-1',
+          lotId: 'lot-1',
+          labConfirmed: true,
+          labResultSource: LabResultSource.UNVERIFIED_MANUAL,
+        }),
+        update,
+      },
+      report: { updateMany: jest.fn() },
+    };
+    const semaphore = {
+      recalculateForInspectionInTransaction: jest.fn().mockResolvedValue([]),
+    };
+    const transactionalService = new InspectionsService(
+      {} as PrismaService,
+      semaphore as unknown as SemaphoreService,
+    );
+
+    await transactionalService.applyLabResultInTransaction(
+      'inspection-1',
+      {
+        labConfirmed: true,
+        labMetabisulfite: null,
+        labWssvResult: false,
+        labReportRef: 'CERT-001',
+      },
+      tx as never,
+      {
+        source: LabResultSource.SIGNED_WEBHOOK,
+        preventOverwrite: true,
+        webhookEventId: 'event-1',
+      },
+    );
+
+    const updateCalls = update.mock.calls as unknown as Array<[unknown]>;
+    const updateInput = updateCalls[0]?.[0] as {
+      where: { id: string };
+      data: Record<string, unknown>;
+    };
+    expect(updateInput.where).toEqual({ id: 'inspection-1' });
+    expect(updateInput.data).toMatchObject({
+      labMetabisulfite: null,
+      labWssvResult: false,
+      labResultSource: LabResultSource.SIGNED_WEBHOOK,
+      labVerifiedById: null,
+    });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not replace existing signed laboratory evidence', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'inspection-1' }]),
+      inspection: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'inspection-1',
+          lotId: 'lot-1',
+          labConfirmed: true,
+          labResultSource: LabResultSource.SIGNED_WEBHOOK,
+        }),
+      },
+    };
+
+    await expect(
+      service.applyLabResultInTransaction(
+        'inspection-1',
+        { labWssvResult: false },
+        tx as never,
+        {
+          source: LabResultSource.SIGNED_WEBHOOK,
+          preventOverwrite: true,
+        },
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
 });
+
+function existingInspection() {
+  return {
+    id: 'inspection-1',
+    clientRequestId: '9c51dc0a-7f89-4e3d-82a3-f42f9ddc158d',
+    lotId: 'lot-1',
+    photoId: 'photo-1',
+    conductedById: 'user-1',
+    status: 'COMPLETED',
+    source: ResultSource.MANUAL,
+    wssvDetected: false,
+    wssvConfidence: null,
+    wssvLesionCount: null,
+    wssvModelVersion: null,
+    metabisulfiteEstimated: null,
+    metabisulfiteMin: null,
+    metabisulfiteMax: null,
+    metabisulfiteModelVersion: null,
+    lot: { companyId: 'company-1' },
+    photo: { id: 'photo-1' },
+  };
+}

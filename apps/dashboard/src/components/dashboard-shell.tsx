@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { apiBaseUrl } from '@/lib/api-config';
 
 type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
 
@@ -46,6 +47,26 @@ type Lot = {
   };
 };
 
+type LaboratoryEvidence = {
+  laboratoryName: string;
+  laboratoryCountryCode: string;
+  accreditationBody: string | null;
+  accreditationNumber: string | null;
+  certificateRef: string;
+  certificateSha256: string;
+  analyses: Array<{
+    analyte: string;
+    sampleId: string;
+    samplePart: string;
+    methodCode: string;
+    methodName: string;
+    numericResult: number | null;
+    booleanResult: boolean | null;
+    concentrationUnit: string | null;
+    concentrationBasis: string | null;
+  }>;
+};
+
 type MarketRule = {
   id: string;
   market: string;
@@ -71,6 +92,9 @@ type Inspection = {
   labWssvResult: boolean | null;
   labReportRef: string | null;
   labResultSource: string | null;
+  conductedAt: string;
+  createdAt: string;
+  laboratoryEvidence: LaboratoryEvidence | null;
   lot: {
     id: string;
     batchCode: string;
@@ -78,6 +102,76 @@ type Inspection = {
       name: string;
     };
   };
+};
+
+type LotTraceInspection = Omit<Inspection, 'lot' | 'laboratoryEvidence'> & {
+  laboratoryEvidence: LaboratoryEvidence | null;
+};
+
+type BlockchainAnchor = {
+  id: string;
+  contentHash: string;
+  method: string;
+  txHash: string | null;
+  txUrl: string | null;
+  anchoredAt: string;
+  confirmedAt: string | null;
+};
+
+type LotTraceReport = {
+  id: string;
+  reportUrl: string | null;
+  qrData: string;
+  hash: string;
+  pdfHash: string | null;
+  supersededAt: string | null;
+  generatedAt: string;
+  blockchainAnchor: BlockchainAnchor | null;
+};
+
+type LotTrace = {
+  id: string;
+  batchCode: string;
+  species: string;
+  weightKg: number;
+  originFarm: string | null;
+  harvestDate: string | null;
+  containerId: string | null;
+  destinationPort: string | null;
+  status: string;
+  notes: string | null;
+  company: Company;
+  inspections: LotTraceInspection[];
+  lotMarketStatuses: Array<{
+    id: string;
+    market: string;
+    trafficLight: string;
+    reason: string | null;
+    updatedAt: string;
+  }>;
+  reports: LotTraceReport[];
+  workerHealthRecords: Array<{
+    id: string;
+    temperature: number | null;
+    hasSymptoms: boolean;
+    symptoms: string | null;
+    hasHandWounds: boolean;
+    handWoundsDesc: string | null;
+    isFitForWork: boolean;
+    recordedAt: string;
+    worker: Pick<User, 'id' | 'name' | 'email'>;
+    recordedBy: Pick<User, 'id' | 'name' | 'email'>;
+  }>;
+};
+
+type CreatedReport = {
+  id: string;
+  reportUrl: string | null;
+  publicReportUrl: string | null;
+};
+
+type ReportDetails = {
+  reportUrl: string | null;
 };
 
 type AuthResponse = {
@@ -88,11 +182,9 @@ type AuthResponse = {
 
 type SectionTab = 'resumen' | 'lotes' | 'evidencia' | 'mercados' | 'administracion';
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ??
-  'https://pristino-production.up.railway.app';
 const TOKEN_STORAGE_KEY = 'pristino_dashboard_token';
 const REFRESH_TOKEN_STORAGE_KEY = 'pristino_dashboard_refresh_token';
+const SESSION_EXPIRED_EVENT = 'pristino:session-expired';
 let refreshPromise: Promise<AuthResponse | null> | null = null;
 
 const defaultLotForm = {
@@ -117,6 +209,16 @@ export function DashboardShell() {
   const [lots, setLots] = useState<Lot[]>([]);
   const [marketRules, setMarketRules] = useState<MarketRule[]>([]);
   const [inspections, setInspections] = useState<Inspection[]>([]);
+  const [selectedLotId, setSelectedLotId] = useState('');
+  const [lotTrace, setLotTrace] = useState<LotTrace | null>(null);
+  const [lotDetailError, setLotDetailError] = useState<string | null>(null);
+  const [lotDetailSuccess, setLotDetailSuccess] = useState<string | null>(null);
+  const [isLotDetailLoading, setIsLotDetailLoading] = useState(false);
+  const [generatingReport, setGeneratingReport] = useState(false);
+  const [openingReportId, setOpeningReportId] = useState<string | null>(null);
+  const [reportLinks, setReportLinks] = useState<Record<string, { reportUrl: string | null; publicReportUrl: string | null }>>({});
+  const lotDetailRequest = useRef(0);
+  const selectedLotIdRef = useRef('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -154,6 +256,35 @@ export function DashboardShell() {
 
     setError('Ocurrió un error inesperado.');
   }, []);
+
+  const resetSessionState = useCallback((message: string, expired = false) => {
+    lotDetailRequest.current += 1;
+    selectedLotIdRef.current = '';
+    clearStoredSession();
+    setToken(null);
+    setMe(null);
+    setUsers([]);
+    setCompanies([]);
+    setLots([]);
+    setMarketRules([]);
+    setInspections([]);
+    setSelectedLotId('');
+    setLotTrace(null);
+    setLotDetailError(null);
+    setLotDetailSuccess(null);
+    setReportLinks({});
+    setSuccess(expired ? null : message);
+    setError(expired ? message : null);
+  }, []);
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      resetSessionState('Tu sesión expiró. Inicia sesión nuevamente.', true);
+    };
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+  }, [resetSessionState]);
 
   const loadDashboard = useCallback(async (currentToken: string) => {
     setError(null);
@@ -198,6 +329,48 @@ export function DashboardShell() {
       await loadDashboard(token);
     });
   }, [loadDashboard, token]);
+
+  const loadLotDetail = useCallback(async (lotId: string, currentToken: string) => {
+    const requestId = ++lotDetailRequest.current;
+    setIsLotDetailLoading(true);
+    setLotDetailError(null);
+    setLotDetailSuccess(null);
+
+    try {
+      const trace = await apiRequest<LotTrace>(
+        `/lots/${encodeURIComponent(lotId)}/trace`,
+        currentToken,
+      );
+      if (lotDetailRequest.current === requestId) {
+        setLotTrace(withLaboratoryEvidence(trace, inspections));
+      }
+    } catch (detailError) {
+      if (lotDetailRequest.current === requestId) {
+        setLotTrace(null);
+        setLotDetailError(errorMessage(detailError));
+      }
+    } finally {
+      if (lotDetailRequest.current === requestId) {
+        setIsLotDetailLoading(false);
+      }
+    }
+  }, [inspections]);
+
+  function handleSelectLot(lotId: string) {
+    selectedLotIdRef.current = lotId;
+    setSelectedLotId(lotId);
+    setLotTrace(null);
+    setLotDetailError(null);
+    setLotDetailSuccess(null);
+
+    if (!lotId || !token) {
+      lotDetailRequest.current += 1;
+      setIsLotDetailLoading(false);
+      return;
+    }
+
+    void loadLotDetail(lotId, token);
+  }
 
   const companyOptions = useMemo(
     () => companies.map((company) => ({ label: company.name, value: company.id })),
@@ -329,21 +502,132 @@ export function DashboardShell() {
     });
   }
 
+  async function handleGenerateReport() {
+    if (!token || !selectedLotId || generatingReport) {
+      return;
+    }
+
+    const reportLotId = selectedLotId;
+    setGeneratingReport(true);
+    setLotDetailError(null);
+    setLotDetailSuccess(null);
+
+    try {
+      const report = await apiRequest<CreatedReport>(
+        `/lots/${encodeURIComponent(reportLotId)}/report`,
+        token,
+        'POST',
+      );
+      setReportLinks((current) => ({
+        ...current,
+        [report.id]: {
+          reportUrl: safeExternalUrl(report.reportUrl),
+          publicReportUrl: safeExternalUrl(report.publicReportUrl),
+        },
+      }));
+      setLots((current) => current.map((lot) =>
+        lot.id === reportLotId
+          ? {
+              ...lot,
+              status: 'REPORTED',
+              _count: lot._count
+                ? { ...lot._count, reports: lot._count.reports + 1 }
+                : lot._count,
+            }
+          : lot,
+      ));
+
+      try {
+        const refreshedTrace = await apiRequest<LotTrace>(
+          `/lots/${encodeURIComponent(reportLotId)}/trace`,
+          token,
+        );
+        if (selectedLotIdRef.current === reportLotId) {
+          setLotTrace(withLaboratoryEvidence(refreshedTrace, inspections));
+          setLotDetailSuccess('Reporte generado. Los enlaces ya están disponibles.');
+        }
+      } catch (refreshError) {
+        if (selectedLotIdRef.current === reportLotId) {
+          setLotDetailSuccess('Reporte generado. Los enlaces ya están disponibles.');
+          setLotDetailError(`No se pudo actualizar el detalle: ${errorMessage(refreshError)}`);
+        }
+      }
+    } catch (reportError) {
+      if (selectedLotIdRef.current === reportLotId) {
+        setLotDetailError(errorMessage(reportError));
+      }
+    } finally {
+      setGeneratingReport(false);
+    }
+  }
+
+  async function handleOpenReport(reportId: string) {
+    if (!token || openingReportId) {
+      return;
+    }
+
+    const reportLotId = selectedLotIdRef.current;
+    const popup = window.open('about:blank', '_blank');
+    if (popup) {
+      popup.opener = null;
+    }
+    setOpeningReportId(reportId);
+    setLotDetailError(null);
+    setLotDetailSuccess(null);
+
+    try {
+      const report = await apiRequest<ReportDetails>(
+        `/reports/${encodeURIComponent(reportId)}`,
+        token,
+      );
+      const reportUrl = safeExternalUrl(report.reportUrl);
+      if (!reportUrl) {
+        throw new Error('El reporte no tiene un PDF disponible.');
+      }
+
+      setReportLinks((current) => ({
+        ...current,
+        [reportId]: {
+          reportUrl,
+          publicReportUrl: current[reportId]?.publicReportUrl ?? null,
+        },
+      }));
+      if (popup) {
+        popup.location.replace(reportUrl);
+      } else if (selectedLotIdRef.current === reportLotId) {
+        setLotDetailSuccess('PDF preparado. Use el enlace disponible en el reporte.');
+      }
+    } catch (reportError) {
+      popup?.close();
+      if (selectedLotIdRef.current === reportLotId) {
+        setLotDetailError(errorMessage(reportError));
+      }
+    } finally {
+      setOpeningReportId(null);
+    }
+  }
+
   function logout() {
     const refreshToken = window.localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
     if (refreshToken) {
       void apiRequest('/auth/logout', null, 'POST', { refreshToken }).catch(() => undefined);
     }
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
-    setToken(null);
-    setMe(null);
-    setUsers([]);
-    setCompanies([]);
-    setLots([]);
-    setMarketRules([]);
-    setInspections([]);
-    setSuccess('Sesión cerrada.');
+    resetSessionState('Sesión cerrada.');
+  }
+
+  if (!apiBaseUrl) {
+    return (
+      <main className="app-frame loading-frame">
+        <section className="loading-manifest" aria-live="polite">
+          <p className="manifest-code">PRT / Configuración</p>
+          <h1>Dashboard no configurado</h1>
+          <StatusMessage
+            error="No se pudo establecer la conexión del dashboard. Contacte al administrador del sitio."
+            success={null}
+          />
+        </section>
+      </main>
+    );
   }
 
   if (token && !me) {
@@ -550,32 +834,61 @@ export function DashboardShell() {
                     }
                   />
                 ) : (
-                  <div className="data-table-wrap">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Lote</th>
-                          <th>Empresa</th>
-                          <th>Peso</th>
-                          <th>Puerto destino</th>
-                          <th>Estado</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {lots.map((lot) => (
-                          <tr key={lot.id}>
-                            <td data-label="Lote">
-                              <strong>{lot.batchCode}</strong>
-                              <small>{formatSpecies(lot.species)}</small>
-                            </td>
-                            <td data-label="Empresa">{lot.company.name}</td>
-                            <td data-label="Peso">{lot.weightKg} kg</td>
-                            <td data-label="Destino">{lot.destinationPort ?? 'No asignado'}</td>
-                            <td data-label="Estado"><span className="tag">{formatLabel(lot.status)}</span></td>
+                  <div className="lot-index">
+                    <div className="lot-selector">
+                      <SelectField
+                        label="Consultar detalle operativo"
+                        name="selectedLot"
+                        value={selectedLotId}
+                        options={[
+                          { label: 'Seleccione un lote', value: '' },
+                          ...lots.map((lot) => ({
+                            label: `${lot.batchCode} / ${lot.company.name}`,
+                            value: lot.id,
+                          })),
+                        ]}
+                        onChange={handleSelectLot}
+                      />
+                      <p className="record__meta" aria-live="polite">
+                        {selectedLotId
+                          ? 'El detalle seleccionado aparece después de la lista.'
+                          : 'Seleccione un lote para consultar su trazabilidad completa.'}
+                      </p>
+                    </div>
+                    <div className="data-table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Lote</th>
+                            <th>Empresa</th>
+                            <th>Peso</th>
+                            <th>Puerto destino</th>
+                            <th>Estado</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {lots.map((lot) => (
+                            <tr key={lot.id} className={selectedLotId === lot.id ? 'data-table__selected' : undefined}>
+                              <td data-label="Lote">
+                                <button
+                                  className="lot-select-button"
+                                  type="button"
+                                  aria-pressed={selectedLotId === lot.id}
+                                  onClick={() => handleSelectLot(lot.id)}
+                                >
+                                  {lot.batchCode}
+                                </button>
+                                <small>{formatSpecies(lot.species)}</small>
+                              </td>
+                              <td data-label="Empresa">{lot.company.name}</td>
+                              <td data-label="Peso">{lot.weightKg} kg</td>
+                              <td data-label="Destino">{lot.destinationPort ?? 'No asignado'}</td>
+                              <td data-label="Estado"><span className="tag">{formatLabel(lot.status)}</span></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
 
@@ -639,6 +952,23 @@ export function DashboardShell() {
                   </form>
                 ) : null}
               </PanelCard>
+
+              <LotTraceDetail
+                trace={lotTrace}
+                selectedLotId={selectedLotId}
+                isLoading={isLotDetailLoading}
+                error={lotDetailError}
+                success={lotDetailSuccess}
+                canGenerateReport={me.role === 'ADMIN' || me.role === 'SUPERVISOR'}
+                isGeneratingReport={generatingReport}
+                openingReportId={openingReportId}
+                reportLinks={reportLinks}
+                onRetry={() => {
+                  if (token && selectedLotId) void loadLotDetail(selectedLotId, token);
+                }}
+                onGenerateReport={() => void handleGenerateReport()}
+                onOpenReport={(reportId) => void handleOpenReport(reportId)}
+              />
             </div>
           ) : null}
 
@@ -692,6 +1022,22 @@ export function DashboardShell() {
                             />
                           </dl>
                           <p className="record__meta">Referencia: {inspection.labReportRef ?? 'Sin referencia'}</p>
+                          {inspection.laboratoryEvidence ? (
+                            <div className="operational-note">
+                              <p>Laboratorio: {inspection.laboratoryEvidence.laboratoryName} ({inspection.laboratoryEvidence.laboratoryCountryCode})</p>
+                              <p>
+                                Acreditación declarada: {inspection.laboratoryEvidence.accreditationBody && inspection.laboratoryEvidence.accreditationNumber
+                                  ? `${inspection.laboratoryEvidence.accreditationBody} / ${inspection.laboratoryEvidence.accreditationNumber}`
+                                  : 'No declarada'}
+                              </p>
+                              {inspection.laboratoryEvidence.analyses.map((analysis) => (
+                                <p key={`${analysis.analyte}-${analysis.sampleId}`}>
+                                  {analysis.analyte}: {formatLaboratoryResult(analysis)} / muestra {analysis.sampleId} / {analysis.samplePart} / {analysis.methodCode} - {analysis.methodName}
+                                </p>
+                              ))}
+                              <p>SHA-256 del certificado: {inspection.laboratoryEvidence.certificateSha256}</p>
+                            </div>
+                          ) : null}
                         </article>
                       );
                     })}
@@ -804,6 +1150,284 @@ export function DashboardShell() {
         </div>
       </main>
     </div>
+  );
+}
+
+function LotTraceDetail({
+  trace,
+  selectedLotId,
+  isLoading,
+  error,
+  success,
+  canGenerateReport,
+  isGeneratingReport,
+  openingReportId,
+  reportLinks,
+  onRetry,
+  onGenerateReport,
+  onOpenReport,
+}: {
+  trace: LotTrace | null;
+  selectedLotId: string;
+  isLoading: boolean;
+  error: string | null;
+  success: string | null;
+  canGenerateReport: boolean;
+  isGeneratingReport: boolean;
+  openingReportId: string | null;
+  reportLinks: Record<string, { reportUrl: string | null; publicReportUrl: string | null }>;
+  onRetry: () => void;
+  onGenerateReport: () => void;
+  onOpenReport: (reportId: string) => void;
+}) {
+  if (!selectedLotId) {
+    return (
+      <PanelCard title="Detalle operativo del lote" description="Trazabilidad histórica y documentos del lote seleccionado.">
+        <EmptyState
+          title="Seleccione un lote"
+          description="Use el selector o el código de la lista para abrir su detalle sin abandonar el dashboard."
+        />
+      </PanelCard>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <PanelCard title="Detalle operativo del lote" description="Trazabilidad histórica y documentos del lote seleccionado.">
+        <div className="detail-loading" role="status" aria-live="polite" aria-busy="true">
+          <span className="detail-loading__line" aria-hidden="true" />
+          Recuperando trazabilidad del lote…
+        </div>
+      </PanelCard>
+    );
+  }
+
+  if (!trace) {
+    return (
+      <PanelCard title="Detalle operativo del lote" description="El resto del dashboard continúa disponible.">
+        <StatusMessage error={error ?? 'No se pudo cargar el detalle del lote.'} success={null} />
+        <button className="button button--secondary detail-retry" type="button" onClick={onRetry}>
+          Reintentar detalle
+        </button>
+      </PanelCard>
+    );
+  }
+
+  return (
+    <PanelCard
+      title={`${trace.batchCode} / ${trace.company.name}`}
+      description="Snapshot operativo en vivo; los reportes listados mantienen su propia evidencia inmutable."
+    >
+      <div className="trace-detail" aria-live="polite">
+        <StatusMessage error={error} success={success} />
+        <div className="trace-detail__toolbar">
+          <div>
+            <p className="manifest-code">Empresa / lote</p>
+            <p className="trace-detail__identity">{trace.company.name} · {trace.batchCode}</p>
+          </div>
+          {canGenerateReport ? (
+            <button
+              className="button"
+              type="button"
+              disabled={isGeneratingReport || trace.inspections.length === 0}
+              onClick={onGenerateReport}
+            >
+              {isGeneratingReport ? 'Generando reporte…' : 'Generar reporte'}
+            </button>
+          ) : null}
+        </div>
+
+        <dl className="trace-facts">
+          <MetricCard label="Empresa" value={`${trace.company.name} / RUC ${trace.company.taxId}`} />
+          <MetricCard label="Especie" value={formatSpecies(trace.species)} />
+          <MetricCard label="Peso" value={`${trace.weightKg} kg`} />
+          <MetricCard label="Estado" value={formatLabel(trace.status)} />
+          <MetricCard label="Finca de origen" value={trace.originFarm ?? 'No registrada'} />
+          <MetricCard label="Cosecha" value={formatDate(trace.harvestDate)} />
+          <MetricCard label="Contenedor" value={trace.containerId ?? 'No asignado'} />
+          <MetricCard label="Puerto destino" value={trace.destinationPort ?? 'No asignado'} />
+        </dl>
+
+        <div className="trace-sections">
+          <section className="trace-section trace-section--wide" aria-labelledby="trace-inspections-title">
+            <header className="trace-section__head">
+              <div>
+                <p className="manifest-code">Historial</p>
+                <h3 id="trace-inspections-title">Inspecciones y evidencia</h3>
+              </div>
+              <span className="tag">{trace.inspections.length}</span>
+            </header>
+            {trace.inspections.length === 0 ? (
+              <EmptyState title="Sin inspecciones" description="El lote todavía no tiene inspecciones asociadas." />
+            ) : (
+              <div className="inspection-list">
+                {trace.inspections.map((inspection) => {
+                  const signedEvidence = hasSignedAnalyticalEvidence(inspection);
+                  return (
+                    <article className="inspection-record" key={inspection.id}>
+                      <div className="inspection-record__head">
+                        <div>
+                          <h4 className="record__title">{formatDateTime(inspection.conductedAt)}</h4>
+                          <p className="record__meta">{formatInspectionSource(inspection.source)} · {formatLabel(inspection.status)}</p>
+                        </div>
+                        <span className={`status ${signedEvidence ? 'status--verified' : 'status--unverified'}`}>
+                          {signedEvidence ? 'Laboratorio firmado' : 'Sin analítica firmada'}
+                        </span>
+                      </div>
+                      <dl className="metric-grid">
+                        <MetricCard label="Cribado WSSV" value={formatBooleanResult(inspection.wssvDetected)} />
+                        <MetricCard label="Laboratorio WSSV" value={formatBooleanResult(inspection.labWssvResult)} />
+                        <MetricCard label="Cribado metabisulfito" value={inspection.metabisulfiteEstimated == null ? 'No disponible' : `${inspection.metabisulfiteEstimated} ppm`} />
+                        <MetricCard label="Laboratorio metabisulfito" value={inspection.labMetabisulfite == null ? 'No disponible' : `${inspection.labMetabisulfite} ppm`} />
+                      </dl>
+                      <p className="record__meta">Referencia de laboratorio: {inspection.labReportRef ?? 'Sin referencia'}</p>
+                      {inspection.laboratoryEvidence ? (
+                        <div className="laboratory-evidence">
+                          <p><strong>{inspection.laboratoryEvidence.laboratoryName}</strong> / {inspection.laboratoryEvidence.laboratoryCountryCode}</p>
+                          <p>Acreditación declarada: {inspection.laboratoryEvidence.accreditationBody && inspection.laboratoryEvidence.accreditationNumber ? `${inspection.laboratoryEvidence.accreditationBody} / ${inspection.laboratoryEvidence.accreditationNumber}` : 'No declarada'}</p>
+                          {inspection.laboratoryEvidence.analyses.map((analysis) => (
+                            <p key={`${analysis.analyte}-${analysis.sampleId}`}>
+                              {formatLabel(analysis.analyte)}: {formatLaboratoryResult(analysis)} / muestra {analysis.sampleId} / {formatLabel(analysis.samplePart)} / {analysis.methodCode} - {analysis.methodName}
+                            </p>
+                          ))}
+                          <p className="hash-value">Certificado SHA-256: {inspection.laboratoryEvidence.certificateSha256}</p>
+                        </div>
+                      ) : (
+                        <p className="record__meta">No hay evidencia analítica estructurada para esta inspección.</p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="trace-section" aria-labelledby="trace-market-title">
+            <header className="trace-section__head">
+              <div>
+                <p className="manifest-code">Semáforo</p>
+                <h3 id="trace-market-title">Estados de mercado</h3>
+              </div>
+              <span className="tag">{trace.lotMarketStatuses.length}</span>
+            </header>
+            {trace.lotMarketStatuses.length === 0 ? (
+              <EmptyState title="Sin estados de mercado" description="No hay cálculos disponibles para este lote." />
+            ) : (
+              <ul className="trace-record-list">
+                {trace.lotMarketStatuses.map((marketStatus) => (
+                  <li key={marketStatus.id}>
+                    <div className="trace-record-list__head">
+                      <strong>{formatMarket(marketStatus.market)}</strong>
+                      <span className={`status status--${marketStatus.trafficLight.toLowerCase()}`}>
+                        {formatLabel(marketStatus.trafficLight)}
+                      </span>
+                    </div>
+                    <p>{marketStatus.reason ?? 'Sin motivo registrado.'}</p>
+                    <small>Actualizado {formatDateTime(marketStatus.updatedAt)}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="trace-section" aria-labelledby="trace-health-title">
+            <header className="trace-section__head">
+              <div>
+                <p className="manifest-code">Sanidad</p>
+                <h3 id="trace-health-title">Registros sanitarios</h3>
+              </div>
+              <span className="tag">{trace.workerHealthRecords.length}</span>
+            </header>
+            {trace.workerHealthRecords.length === 0 ? (
+              <EmptyState title="Sin registros sanitarios" description="No hay controles de personal asociados a este lote." />
+            ) : (
+              <ul className="trace-record-list">
+                {trace.workerHealthRecords.map((record) => (
+                  <li key={record.id}>
+                    <div className="trace-record-list__head">
+                      <strong>{record.worker.name}</strong>
+                      <span className={`status ${record.isFitForWork ? 'status--green' : 'status--red'}`}>
+                        {record.isFitForWork ? 'Apto' : 'No apto'}
+                      </span>
+                    </div>
+                    <p>
+                      Temperatura: {record.temperature == null ? 'No registrada' : `${record.temperature} °C`} · Síntomas: {record.hasSymptoms ? record.symptoms ?? 'Declarados' : 'No'} · Heridas: {record.hasHandWounds ? record.handWoundsDesc ?? 'Declaradas' : 'No'}
+                    </p>
+                    <small>{formatDateTime(record.recordedAt)} / registrado por {record.recordedBy.name}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="trace-section trace-section--full" aria-labelledby="trace-reports-title">
+            <header className="trace-section__head">
+              <div>
+                <p className="manifest-code">Documentos inmutables</p>
+                <h3 id="trace-reports-title">Reportes y anclajes</h3>
+              </div>
+              <span className="tag">{trace.reports.length}</span>
+            </header>
+            {trace.reports.length === 0 ? (
+              <EmptyState title="Sin reportes" description="Todavía no se ha generado un reporte para este lote." />
+            ) : (
+              <div className="report-record-list">
+                {trace.reports.map((report) => {
+                  const links = reportLinks[report.id];
+                  const publicReportUrl = links?.publicReportUrl ?? publicReportUrlFromQrData(report.qrData);
+                  const reportUrl = links?.reportUrl ?? null;
+                  const transactionUrl = safeExternalUrl(report.blockchainAnchor?.txUrl ?? null);
+                  return (
+                    <article className="report-record" key={report.id}>
+                      <div className="report-record__head">
+                        <div>
+                          <h4>{formatDateTime(report.generatedAt)}</h4>
+                          <p>{report.supersededAt ? `Reemplazado ${formatDateTime(report.supersededAt)}` : 'Reporte vigente'}</p>
+                        </div>
+                        <span className={`status ${report.supersededAt ? 'status--unverified' : 'status--verified'}`}>
+                          {report.supersededAt ? 'Reemplazado' : 'Vigente'}
+                        </span>
+                      </div>
+                      <dl className="report-integrity">
+                        <div><dt>Snapshot SHA-256</dt><dd>{report.hash}</dd></div>
+                        <div><dt>PDF SHA-256</dt><dd>{report.pdfHash ?? 'No disponible'}</dd></div>
+                      </dl>
+                      <div className="report-actions">
+                        {publicReportUrl ? (
+                          <a className="button button--secondary" href={publicReportUrl} target="_blank" rel="noreferrer">Abrir reporte público</a>
+                        ) : null}
+                        {reportUrl ? (
+                          <a className="button button--secondary" href={reportUrl} target="_blank" rel="noreferrer">Abrir PDF</a>
+                        ) : report.reportUrl ? (
+                          <button className="button button--secondary" type="button" disabled={openingReportId !== null} onClick={() => onOpenReport(report.id)}>
+                            {openingReportId === report.id ? 'Preparando PDF…' : 'Abrir PDF'}
+                          </button>
+                        ) : null}
+                      </div>
+                      {report.blockchainAnchor ? (
+                        <div className="anchor-record">
+                          <div className="trace-record-list__head">
+                            <strong>Anclaje {report.blockchainAnchor.method}</strong>
+                            <span className={`status ${report.blockchainAnchor.confirmedAt ? 'status--verified' : 'status--yellow'}`}>
+                              {report.blockchainAnchor.confirmedAt ? 'Confirmado' : 'Pendiente'}
+                            </span>
+                          </div>
+                          <p className="hash-value">Contenido SHA-256: {report.blockchainAnchor.contentHash}</p>
+                          <p>Anclado {formatDateTime(report.blockchainAnchor.anchoredAt)}</p>
+                          {transactionUrl ? <a href={transactionUrl} target="_blank" rel="noreferrer">Ver transacción {report.blockchainAnchor.txHash}</a> : null}
+                        </div>
+                      ) : (
+                        <p className="record__meta">Reporte pendiente de anclaje.</p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </PanelCard>
   );
 }
 
@@ -1076,11 +1700,15 @@ async function apiRequest<T>(
   method = 'GET',
   body?: unknown,
 ): Promise<T> {
+  if (!apiBaseUrl) {
+    throw new Error('El dashboard no está configurado para conectarse al API.');
+  }
+
   const effectiveToken =
     typeof window === 'undefined'
       ? token
       : window.localStorage.getItem(TOKEN_STORAGE_KEY) ?? token;
-  let response = await fetch(`${API_URL}${path}`, {
+  let response = await fetch(`${apiBaseUrl}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -1096,7 +1724,7 @@ async function apiRequest<T>(
     });
 
     if (refreshed) {
-      response = await fetch(`${API_URL}${path}`, {
+      response = await fetch(`${apiBaseUrl}${path}`, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -1104,6 +1732,8 @@ async function apiRequest<T>(
         },
         body: body ? JSON.stringify(body) : undefined,
       });
+    } else {
+      throw new Error('Tu sesión expiró. Inicia sesión nuevamente.');
     }
   }
 
@@ -1125,25 +1755,45 @@ async function apiRequest<T>(
 async function refreshAccessToken() {
   const refreshToken = window.localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
   if (!refreshToken) {
+    expireSession();
     return null;
   }
 
-  const response = await fetch(`${API_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
-  });
+  try {
+    if (!apiBaseUrl) {
+      expireSession();
+      return null;
+    }
 
-  if (!response.ok) {
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+    const response = await fetch(`${apiBaseUrl}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+
+    if (!response.ok) {
+      expireSession();
+      return null;
+    }
+
+    const refreshed = (await response.json()) as AuthResponse;
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, refreshed.accessToken);
+    window.localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshed.refreshToken);
+    return refreshed;
+  } catch {
+    expireSession();
     return null;
   }
+}
 
-  const refreshed = (await response.json()) as AuthResponse;
-  window.localStorage.setItem(TOKEN_STORAGE_KEY, refreshed.accessToken);
-  window.localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshed.refreshToken);
-  return refreshed;
+function clearStoredSession() {
+  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+}
+
+function expireSession() {
+  clearStoredSession();
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
 }
 
 function formatInspectionSource(source: string) {
@@ -1152,11 +1802,90 @@ function formatInspectionSource(source: string) {
   return 'Entrada manual';
 }
 
-function hasSignedAnalyticalEvidence(inspection: Inspection) {
+function hasSignedAnalyticalEvidence(
+  inspection: Pick<
+    Inspection,
+    'labResultSource' | 'labMetabisulfite' | 'labWssvResult' | 'laboratoryEvidence'
+  >,
+) {
   return (
     inspection.labResultSource === 'SIGNED_WEBHOOK' &&
-    (inspection.labMetabisulfite !== null || inspection.labWssvResult !== null)
+    (inspection.labMetabisulfite !== null ||
+      inspection.labWssvResult !== null ||
+      (inspection.laboratoryEvidence?.analyses.length ?? 0) > 0)
   );
+}
+
+function formatLaboratoryResult(analysis: NonNullable<Inspection['laboratoryEvidence']>['analyses'][number]) {
+  if (analysis.numericResult !== null) {
+    return `${analysis.numericResult} ${analysis.concentrationUnit ?? ''} (${analysis.concentrationBasis ?? 'BASE_NO_DECLARADA'})`.trim();
+  }
+  if (analysis.booleanResult === null) return 'No disponible';
+  return analysis.booleanResult ? 'Detectado' : 'No detectado';
+}
+
+function withLaboratoryEvidence(trace: LotTrace, inspections: Inspection[]): LotTrace {
+  const evidenceByInspection = new Map(
+    inspections.map((inspection) => [inspection.id, inspection.laboratoryEvidence]),
+  );
+
+  return {
+    ...trace,
+    inspections: trace.inspections.map((inspection) => ({
+      ...inspection,
+      laboratoryEvidence:
+        inspection.laboratoryEvidence ?? evidenceByInspection.get(inspection.id) ?? null,
+    })),
+  };
+}
+
+function publicReportUrlFromQrData(qrData: string) {
+  try {
+    const payload = JSON.parse(qrData) as { url?: unknown };
+    return typeof payload.url === 'string' ? safeExternalUrl(payload.url) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeExternalUrl(value: string | null | undefined) {
+  if (!value) return null;
+
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function errorMessage(value: unknown) {
+  return value instanceof Error ? value.message : 'Ocurrió un error inesperado.';
+}
+
+function formatDate(value: string | null) {
+  if (!value) return 'No registrada';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'No registrada' : date.toLocaleDateString('es-EC');
+}
+
+function formatDateTime(value: string | null) {
+  if (!value) return 'No disponible';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'No disponible' : date.toLocaleString('es-EC');
+}
+
+function formatBooleanResult(value: boolean | null) {
+  if (value === null) return 'No disponible';
+  return value ? 'Detectado' : 'No detectado';
+}
+
+function formatMarket(market: string) {
+  if (market === 'EU') return 'Unión Europea';
+  if (market === 'USA') return 'Estados Unidos';
+  if (market === 'CHINA') return 'China';
+  if (market === 'JAPAN') return 'Japón';
+  return formatLabel(market);
 }
 
 function formatRole(role: Role) {

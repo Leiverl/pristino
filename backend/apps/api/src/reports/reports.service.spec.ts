@@ -24,7 +24,7 @@ describe('ReportsService public snapshots', () => {
       supersededAt: null,
       qrImageUrl: null,
       snapshot: {
-        version: 3,
+        version: 4,
         generatedAt: '2026-07-17T12:00:00.000Z',
         disclaimer: {
           version: 'PRISTINO-SCI-1',
@@ -42,7 +42,45 @@ describe('ReportsService public snapshots', () => {
           destinationPort: null,
         },
         company: { id: 'company-1', name: 'Frozen Co', taxId: '123' },
-        inspection: { id: 'inspection-1', effectiveWssv: false },
+        inspection: {
+          id: 'inspection-1',
+          effectiveWssv: false,
+          labReportRef: 'CERT-001',
+          laboratoryEvidence: {
+            laboratoryName: 'Frozen Lab',
+            laboratoryCountryCode: 'EC',
+            accreditationBody: null,
+            accreditationNumber: null,
+            accreditationScope: null,
+            certificateRef: 'CERT-001',
+            certificateSha256: 'b'.repeat(64),
+            certificateIssuedAt: '2026-07-17T11:00:00.000Z',
+            analyses: [
+              {
+                analyte: 'WSSV',
+                sampleId: 'SAMPLE-001',
+                samplePart: 'PLEOPOD',
+                samplePartDetail: null,
+                sampleCollectedAt: '2026-07-17T08:00:00.000Z',
+                sampleReceivedAt: '2026-07-17T09:00:00.000Z',
+                analyzedAt: '2026-07-17T10:00:00.000Z',
+                methodType: 'QPCR',
+                methodCode: 'WSSV-QPCR',
+                methodName: 'WSSV real-time PCR',
+                methodVersion: null,
+                numericResult: null,
+                booleanResult: false,
+                concentrationUnit: null,
+                concentrationBasis: null,
+                limitOfDetection: null,
+                limitOfQuantification: null,
+                uncertainty: null,
+                targetGene: 'VP28',
+                cycleThreshold: null,
+              },
+            ],
+          },
+        },
         markets: [{ market: 'USA', trafficLight: 'YELLOW', reason: 'Frozen' }],
         workerHealthRecords: [],
       },
@@ -54,7 +92,39 @@ describe('ReportsService public snapshots', () => {
     expect(result.lot.batchCode).toBe('FROZEN-LOT');
     expect(result.lot.lotMarketStatuses[0]?.reason).toBe('Frozen');
     expect(result.disclaimer.version).toBe('PRISTINO-SCI-1');
+    expect(result.lot.inspections[0]?.laboratoryEvidence).toEqual(
+      expect.objectContaining({ laboratoryName: 'Frozen Lab' }),
+    );
+    expect(
+      result.lot.inspections[0]?.laboratoryEvidence?.analyses[0]?.booleanResult,
+    ).toBe(false);
     expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps version 3 snapshots publicly readable without live evidence', async () => {
+    findUnique.mockResolvedValue({
+      hash: 'v3-hash',
+      pdfHash: 'v3-pdf-hash',
+      generatedAt: new Date('2026-07-16T12:00:00.000Z'),
+      supersededAt: null,
+      qrImageUrl: null,
+      snapshot: {
+        version: 3,
+        generatedAt: '2026-07-16T12:00:00.000Z',
+        disclaimer: { version: 'PRISTINO-SCI-1' },
+        lot: { batchCode: 'LEGACY-V3' },
+        company: { name: 'Legacy Co', taxId: '123' },
+        inspection: { source: 'MANUAL' },
+        markets: [],
+        workerHealthRecords: [],
+      },
+      blockchainAnchor: null,
+    });
+
+    const result = await service.findPublicByHash('v3-hash');
+
+    expect(result.lot.batchCode).toBe('LEGACY-V3');
+    expect(result.lot.inspections[0]?.laboratoryEvidence).toBeNull();
   });
 
   it('does not present legacy live data as immutable', async () => {

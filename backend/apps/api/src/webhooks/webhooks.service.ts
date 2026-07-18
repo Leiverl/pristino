@@ -1,5 +1,15 @@
-import { ConflictException, Injectable } from '@nestjs/common';
-import { LabResultSource, Prisma } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
+import {
+  LabResultSource,
+  LaboratoryAnalyte,
+  LaboratoryConcentrationBasis,
+  LaboratoryMethodType,
+  Prisma,
+} from '@prisma/client';
 import { InspectionsService } from '../inspections/inspections.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LabResultDto } from './dto/lab-result.dto';
@@ -16,6 +26,8 @@ export class WebhooksService {
     nonce: string,
     payloadHash: string,
   ) {
+    validateLaboratoryEvidence(dto);
+
     try {
       return await this.prisma.$transaction(async (tx) => {
         const existing = await tx.webhookEvent.findUnique({
@@ -30,30 +42,121 @@ export class WebhooksService {
             nonce,
             eventType: 'lab.result',
             payloadHash,
-            payload: { ...dto },
+            payload: dto as unknown as Prisma.InputJsonValue,
           },
         });
-        await this.inspectionsService.applyLabResultInTransaction(
-          dto.inspectionId,
-          {
-            labConfirmed: true,
-            labMetabisulfite: dto.labMetabisulfite,
-            labWssvResult: dto.labWssvResult,
-            labReportRef: dto.labReportRef,
-          },
-          tx,
-          {
-            source: LabResultSource.SIGNED_WEBHOOK,
-            preventOverwrite: true,
+        const appliedResult =
+          await this.inspectionsService.applyLabResultInTransaction(
+            dto.inspectionId,
+            {
+              labConfirmed: true,
+              labMetabisulfite:
+                dto.metabisulfite?.basis ===
+                LaboratoryConcentrationBasis.EDIBLE_PORTION
+                  ? dto.metabisulfite.value
+                  : null,
+              labWssvResult: dto.wssv?.detected ?? null,
+              labReportRef: dto.certificate.reference,
+            },
+            tx,
+            {
+              source: LabResultSource.SIGNED_WEBHOOK,
+              preventOverwrite: true,
+              deferSemaphoreRecalculation: true,
+              webhookEventId: event.id,
+            },
+          );
+        validateAgainstInspectionDate(dto, appliedResult.conductedAt);
+
+        const evidence = await tx.laboratoryEvidence.create({
+          data: {
+            inspectionId: dto.inspectionId,
             webhookEventId: event.id,
+            laboratoryName: dto.laboratory.name,
+            laboratoryCountryCode: dto.laboratory.countryCode,
+            accreditationBody: dto.laboratory.accreditation?.body,
+            accreditationNumber: dto.laboratory.accreditation?.number,
+            accreditationScope: dto.laboratory.accreditation?.scope,
+            certificateRef: dto.certificate.reference,
+            certificateSha256: dto.certificate.sha256,
+            certificateIssuedAt: new Date(dto.certificate.issuedAt),
+            analyses: {
+              create: [
+                ...(dto.metabisulfite
+                  ? [
+                      {
+                        analyte: LaboratoryAnalyte.METABISULFITE,
+                        sampleId: dto.metabisulfite.sample.id,
+                        samplePart: dto.metabisulfite.sample.part,
+                        samplePartDetail: dto.metabisulfite.sample.partDetail,
+                        sampleCollectedAt: new Date(
+                          dto.metabisulfite.sample.collectedAt,
+                        ),
+                        sampleReceivedAt: dto.metabisulfite.sample.receivedAt
+                          ? new Date(dto.metabisulfite.sample.receivedAt)
+                          : undefined,
+                        analyzedAt: new Date(dto.metabisulfite.analyzedAt),
+                        methodType: dto.metabisulfite.method.type,
+                        methodCode: dto.metabisulfite.method.code,
+                        methodName: dto.metabisulfite.method.name,
+                        methodVersion: dto.metabisulfite.method.version,
+                        numericResult: dto.metabisulfite.value,
+                        concentrationUnit: dto.metabisulfite.unit,
+                        concentrationBasis: dto.metabisulfite.basis,
+                        limitOfDetection: dto.metabisulfite.limitOfDetection,
+                        limitOfQuantification:
+                          dto.metabisulfite.limitOfQuantification,
+                        uncertainty: dto.metabisulfite.uncertainty,
+                      },
+                    ]
+                  : []),
+                ...(dto.wssv
+                  ? [
+                      {
+                        analyte: LaboratoryAnalyte.WSSV,
+                        sampleId: dto.wssv.sample.id,
+                        samplePart: dto.wssv.sample.part,
+                        samplePartDetail: dto.wssv.sample.partDetail,
+                        sampleCollectedAt: new Date(
+                          dto.wssv.sample.collectedAt,
+                        ),
+                        sampleReceivedAt: dto.wssv.sample.receivedAt
+                          ? new Date(dto.wssv.sample.receivedAt)
+                          : undefined,
+                        analyzedAt: new Date(dto.wssv.analyzedAt),
+                        methodType: dto.wssv.method.type,
+                        methodCode: dto.wssv.method.code,
+                        methodName: dto.wssv.method.name,
+                        methodVersion: dto.wssv.method.version,
+                        booleanResult: dto.wssv.detected,
+                        targetGene: dto.wssv.targetGene,
+                        cycleThreshold: dto.wssv.cycleThreshold,
+                      },
+                    ]
+                  : []),
+              ],
+            },
           },
-        );
+        });
+
         await tx.webhookEvent.update({
           where: { id: event.id },
           data: { processedAt: new Date() },
         });
 
-        return { received: true, duplicate: false, eventId: event.id };
+        const marketStatuses =
+          await this.inspectionsService.recalculateSemaphoreInTransaction(
+            dto.inspectionId,
+            tx,
+          );
+
+        return {
+          received: true,
+          duplicate: false,
+          eventId: event.id,
+          evidenceId: evidence.id,
+          result: { ...appliedResult, marketStatuses },
+        };
       });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -77,6 +180,105 @@ export class WebhooksService {
     }
 
     return { received: true, duplicate: true, eventId: event.id };
+  }
+}
+
+function validateAgainstInspectionDate(dto: LabResultDto, conductedAt: Date) {
+  const inspectionTime = conductedAt.getTime();
+  if (
+    Date.parse(dto.certificate.issuedAt) < inspectionTime ||
+    [dto.metabisulfite, dto.wssv].some(
+      (analysis) =>
+        analysis && Date.parse(analysis.analyzedAt) < inspectionTime,
+    )
+  ) {
+    throw new BadRequestException(
+      'Laboratory analysis and certificate cannot predate the inspection.',
+    );
+  }
+}
+
+function validateLaboratoryEvidence(dto: LabResultDto) {
+  if (!dto.metabisulfite && !dto.wssv) {
+    throw new BadRequestException(
+      'At least one structured laboratory analysis is required.',
+    );
+  }
+
+  if (
+    dto.metabisulfite &&
+    (dto.metabisulfite.method.type === LaboratoryMethodType.PCR ||
+      dto.metabisulfite.method.type === LaboratoryMethodType.QPCR)
+  ) {
+    throw new BadRequestException(
+      'Metabisulfite analysis must use a chemical analytical method.',
+    );
+  }
+
+  if (
+    dto.wssv &&
+    dto.wssv.method.type !== LaboratoryMethodType.PCR &&
+    dto.wssv.method.type !== LaboratoryMethodType.QPCR
+  ) {
+    throw new BadRequestException('WSSV analysis must use PCR or qPCR.');
+  }
+
+  const now = Date.now();
+  const issuedAt = Date.parse(dto.certificate.issuedAt);
+  if (issuedAt > now) {
+    throw new BadRequestException(
+      'Laboratory evidence timestamps cannot be in the future.',
+    );
+  }
+
+  for (const analysis of [dto.metabisulfite, dto.wssv]) {
+    if (!analysis) continue;
+
+    const collectedAt = Date.parse(analysis.sample.collectedAt);
+    const receivedAt = analysis.sample.receivedAt
+      ? Date.parse(analysis.sample.receivedAt)
+      : null;
+    const analyzedAt = Date.parse(analysis.analyzedAt);
+
+    if (
+      collectedAt > now ||
+      (receivedAt !== null && receivedAt > now) ||
+      analyzedAt > now
+    ) {
+      throw new BadRequestException(
+        'Laboratory evidence timestamps cannot be in the future.',
+      );
+    }
+
+    if (
+      (receivedAt !== null && receivedAt < collectedAt) ||
+      analyzedAt < (receivedAt ?? collectedAt) ||
+      issuedAt < analyzedAt
+    ) {
+      throw new BadRequestException(
+        'Laboratory evidence timestamps are not chronologically consistent.',
+      );
+    }
+
+    if (
+      (analysis.sample.part === 'OTHER' ||
+        analysis.sample.part === 'MULTIPLE') &&
+      !analysis.sample.partDetail?.trim()
+    ) {
+      throw new BadRequestException(
+        'A sample part description is required for OTHER or MULTIPLE parts.',
+      );
+    }
+  }
+
+  if (
+    dto.metabisulfite?.limitOfDetection !== undefined &&
+    dto.metabisulfite.limitOfQuantification !== undefined &&
+    dto.metabisulfite.limitOfDetection > dto.metabisulfite.limitOfQuantification
+  ) {
+    throw new BadRequestException(
+      'The limit of detection cannot exceed the limit of quantification.',
+    );
   }
 }
 

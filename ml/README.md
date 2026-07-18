@@ -65,6 +65,29 @@ Las pruebas del validador no necesitan TensorFlow ni Ultralytics:
 .venv/Scripts/python -m unittest discover -s ml/tests -p test_*.py
 ```
 
+### Evaluacion de Roboflow Universe
+
+El proyecto publico
+[`nckhhackathon/shrimp-disease-detect`](https://universe.roboflow.com/nckhhackathon/shrimp-disease-detect)
+no es un reemplazo aprobado para el dataset anterior. La informacion publica indexada
+el 18 de julio de 2026 identifica un dataset de deteccion v4 con 619 imagenes descritas
+como `wssv-healthy-bgd` y un modelo Roboflow 3.0 v1 que reporta mAP 93,4 %, precision
+97,0 % y recall 85,8 %.
+
+Esas metricas son internas de Roboflow. No se pudo verificar publicamente la licencia,
+la procedencia de cada imagen, el numero de ejemplares, la politica de particion, una
+confirmacion PCR ni una cohorte externa. Tampoco son comparables directamente con el
+perfil de Pristino: este localiza lesiones WSSV y usa Healthy/BG como negativos, mientras
+que el proyecto externo describe categorias completas de enfermedad. Dado que el
+dataset fuente de Pristino contiene varias fotos por ejemplar, una particion aleatoria
+por imagen puede producir fuga y metricas artificialmente altas.
+
+No se debe importar ese modelo, usar sus metricas como validacion ni activar inferencia
+en mobile. Para reevaluarlo se necesita una exportacion autorizada de la version exacta,
+su licencia y cadena de procedencia, auditoria de hashes/duplicados y una nueva particion
+por ejemplar; despues debe medirse sobre una cohorte PCR externa sin ajustar umbrales con
+ella.
+
 ## Metabisulfito
 
 Se requiere `ml/data/metabisulfite/labels.csv` con columnas:

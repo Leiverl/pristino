@@ -8,8 +8,8 @@ import {
   verify as verifySignature,
 } from 'crypto';
 
-const apiBaseUrl = (process.env.SMOKE_API_BASE_URL ?? 'https://pristino-production.up.railway.app').replace(/\/+$/, '');
 const requiredEnvironment = [
+  'SMOKE_API_BASE_URL',
   'DATABASE_URL',
   'LAB_WEBHOOK_SECRET',
   'SUPABASE_URL',
@@ -21,6 +21,15 @@ const missingEnvironment = requiredEnvironment.filter((name) => !process.env[nam
 if (missingEnvironment.length) {
   throw new Error(`Missing smoke environment variables: ${missingEnvironment.join(', ')}`);
 }
+
+const requiredConfirmation = 'WRITE_TO_CONFIGURED_PRODUCTION';
+if (process.env.SMOKE_PRODUCTION_CONFIRMATION !== requiredConfirmation) {
+  throw new Error(
+    `Refusing to write production smoke data. Set SMOKE_PRODUCTION_CONFIRMATION=${requiredConfirmation} to confirm.`,
+  );
+}
+
+const apiBaseUrl = validateApiBaseUrl(process.env.SMOKE_API_BASE_URL);
 
 const prisma = new PrismaClient();
 const runId = randomUUID();
@@ -144,11 +153,57 @@ try {
   assert(public1.blockchainVerification === true, 'Public report 1 anchor is not verified');
   assert(public1.disclaimer?.version === 'PRISTINO-SCI-1', 'Scientific disclaimer is missing');
 
+  const certificateIssuedAt = new Date();
+  const analyzedAt = new Date(certificateIssuedAt.getTime() - 60_000);
+  const receivedAt = new Date(analyzedAt.getTime() - 60_000);
+  const collectedAt = new Date(receivedAt.getTime() - 60_000);
+  const certificateRef = `SMOKE-LAB-${marker}`;
   const labBody = JSON.stringify({
     inspectionId: inspection.id,
-    labMetabisulfite: 10,
-    labWssvResult: false,
-    labReportRef: `SMOKE-LAB-${marker}`,
+    laboratory: {
+      name: 'Pristino Smoke Laboratory',
+      countryCode: 'EC',
+    },
+    certificate: {
+      reference: certificateRef,
+      sha256: createHash('sha256').update(certificateRef).digest('hex'),
+      issuedAt: certificateIssuedAt.toISOString(),
+    },
+    metabisulfite: {
+      value: 10,
+      unit: 'MG_KG',
+      basis: 'EDIBLE_PORTION',
+      sample: {
+        id: `SMOKE-META-${marker}`,
+        part: 'EDIBLE_MUSCLE',
+        collectedAt: collectedAt.toISOString(),
+        receivedAt: receivedAt.toISOString(),
+      },
+      method: {
+        type: 'IODOMETRY',
+        code: 'SMOKE-IODOMETRY',
+        name: 'Iodometric sulfite determination',
+      },
+      analyzedAt: analyzedAt.toISOString(),
+      limitOfDetection: 1,
+      limitOfQuantification: 3,
+    },
+    wssv: {
+      detected: false,
+      sample: {
+        id: `SMOKE-WSSV-${marker}`,
+        part: 'PLEOPOD',
+        collectedAt: collectedAt.toISOString(),
+        receivedAt: receivedAt.toISOString(),
+      },
+      method: {
+        type: 'QPCR',
+        code: 'SMOKE-WSSV-QPCR',
+        name: 'WSSV real-time PCR',
+      },
+      analyzedAt: analyzedAt.toISOString(),
+      targetGene: 'VP28',
+    },
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
   const webhookHeaders = signWebhook(timestamp, webhookNonce, labBody);
@@ -169,6 +224,7 @@ try {
 
   const afterLab = await request(`/inspections/${inspection.id}`, { token });
   assert(afterLab.labResultSource === 'SIGNED_WEBHOOK', 'Signed lab provenance was not persisted');
+  assert(afterLab.laboratoryEvidence?.analyses?.length === 2, 'Structured laboratory evidence was not persisted');
   const statusesAfterLab = await request(`/lots/${lotId}/market-status`, { token });
   assertNoGreen(statusesAfterLab, 'unverified regulatory rules');
   const frozenReport1 = await request(`/reports/${report1.id}`, { token });
@@ -222,7 +278,7 @@ try {
 
 async function createAndVerifyReport(targetLotId, token, expectedEvidenceSource) {
   const report = await request(`/lots/${targetLotId}/report`, { method: 'POST', token });
-  assert(report.summary.version === 3, 'Unexpected report snapshot version');
+  assert(report.summary.version === 4, 'Unexpected report snapshot version');
   assert(report.summary.disclaimer.version === 'PRISTINO-SCI-1', 'Snapshot disclaimer is missing');
   assert(report.summary.inspection.effectiveWssvSource === expectedEvidenceSource, 'Unexpected WSSV evidence source');
   assert(report.summary.inspection.effectiveMetabisulfiteSource === expectedEvidenceSource, 'Unexpected metabisulfite evidence source');
@@ -341,7 +397,6 @@ async function cleanup() {
     const discoveredUser = userId ? { id: userId } : await prisma.user.findUnique({ where: { email }, select: { id: true } });
     const discoveredCompany = companyId ? { id: companyId } : await prisma.company.findUnique({ where: { taxId }, select: { id: true } });
     await prisma.$transaction(async (tx) => {
-      await tx.webhookEvent.deleteMany({ where: { nonce: webhookNonce } });
       if (lotId) {
         await tx.lotMarketStatus.deleteMany({ where: { lotId } });
         await tx.workerHealthRecord.deleteMany({ where: { lotId } });
@@ -351,6 +406,7 @@ async function cleanup() {
         await tx.photo.deleteMany({ where: { lotId } });
         await tx.lot.deleteMany({ where: { id: lotId } });
       }
+      await tx.webhookEvent.deleteMany({ where: { nonce: webhookNonce } });
       if (discoveredUser) {
         await tx.authSession.deleteMany({ where: { userId: discoveredUser.id } });
         await tx.user.deleteMany({ where: { id: discoveredUser.id } });
@@ -374,4 +430,23 @@ function sha256(value) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function validateApiBaseUrl(value) {
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    ) {
+      throw new Error();
+    }
+
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    throw new Error('SMOKE_API_BASE_URL must be an explicit valid HTTP(S) URL without credentials, query, or fragment.');
+  }
 }

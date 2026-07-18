@@ -25,9 +25,16 @@ import {
   enqueueInspection,
   getPendingInspections,
   initializeOfflineQueue,
+  markPendingAttempt,
+  markPendingFailure,
+  offlineQueueSchemaVersion,
+  parseInspectionPayload,
+  type InspectionPayload,
+  type QueueScope,
   removePendingInspection,
   setPendingPhotoId,
 } from './src/offline-queue';
+import { hasExactApiOrigin, resolveApiConfiguration } from './src/api-config';
 import { getInferenceAvailability } from './src/ml/inference';
 
 type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
@@ -40,6 +47,7 @@ type User = {
   name: string;
   role: Role;
   companyId: string | null;
+  isActive: boolean;
   company?: {
     id: string;
     name: string;
@@ -72,6 +80,13 @@ type AuthResponse = {
   user: User;
 };
 
+type StoredSession = {
+  apiUrl: string;
+  apiOrigin: string;
+  accessToken: string;
+  refreshToken: string;
+};
+
 type InspectionResponse = {
   id: string;
   marketStatuses: Array<{
@@ -96,6 +111,112 @@ type AnchorResponse = {
   txUrl: string | null;
 };
 
+type LaboratoryAnalysis = {
+  id: string;
+  analyte: string;
+  sampleId: string;
+  samplePart: string;
+  samplePartDetail: string | null;
+  sampleCollectedAt: string;
+  sampleReceivedAt: string | null;
+  analyzedAt: string;
+  methodType: string;
+  methodCode: string;
+  methodName: string;
+  methodVersion: string | null;
+  numericResult: number | null;
+  booleanResult: boolean | null;
+  concentrationUnit: string | null;
+  concentrationBasis: string | null;
+  limitOfDetection: number | null;
+  limitOfQuantification: number | null;
+  uncertainty: number | null;
+  targetGene: string | null;
+  cycleThreshold: number | null;
+};
+
+type LaboratoryEvidence = {
+  id: string;
+  laboratoryName: string;
+  laboratoryCountryCode: string;
+  accreditationBody: string | null;
+  accreditationNumber: string | null;
+  accreditationScope: string | null;
+  certificateRef: string;
+  certificateSha256: string;
+  certificateIssuedAt: string;
+  analyses: LaboratoryAnalysis[];
+};
+
+type TraceInspection = {
+  id: string;
+  status: string;
+  source: string;
+  wssvDetected: boolean | null;
+  wssvConfidence: number | null;
+  wssvLesionCount: number | null;
+  wssvModelVersion: string | null;
+  metabisulfiteEstimated: number | null;
+  metabisulfiteMin: number | null;
+  metabisulfiteMax: number | null;
+  metabisulfiteModelVersion: string | null;
+  labConfirmed: boolean | null;
+  labMetabisulfite: number | null;
+  labWssvResult: boolean | null;
+  labReportRef: string | null;
+  labConfirmedAt: string | null;
+  labResultSource: string | null;
+  conductedAt: string;
+  createdAt: string;
+  laboratoryEvidence?: LaboratoryEvidence | null;
+};
+
+type TraceMarketStatus = {
+  id: string;
+  market: string;
+  trafficLight: string;
+  reason: string | null;
+  inspectionId: string | null;
+  updatedAt: string;
+};
+
+type TraceHealthRecord = {
+  id: string;
+  temperature: number | null;
+  hasSymptoms: boolean;
+  symptoms: string | null;
+  hasHandWounds: boolean;
+  handWoundsDesc: string | null;
+  isFitForWork: boolean;
+  recordedAt: string;
+  worker: Pick<User, 'id' | 'name' | 'email'>;
+  recordedBy: Pick<User, 'id' | 'name' | 'email'>;
+};
+
+type TraceAnchor = AnchorResponse & {
+  contentHash: string;
+  signedData: string | null;
+  publicKey: string | null;
+  anchoredAt: string;
+  confirmedAt: string | null;
+};
+
+type TraceReport = {
+  id: string;
+  hash: string;
+  pdfHash: string | null;
+  generatedAt: string;
+  supersededAt: string | null;
+  blockchainAnchor: TraceAnchor | null;
+};
+
+type LotTrace = Lot & {
+  inspections: TraceInspection[];
+  lotMarketStatuses: TraceMarketStatus[];
+  workerHealthRecords: TraceHealthRecord[];
+  reports: TraceReport[];
+};
+
 const colors = {
   harbor: '#031F24',
   harborDeep: '#02171B',
@@ -117,9 +238,13 @@ const colors = {
   trafficUnknown: '#9BA6A0',
 };
 
-const defaultApiUrl = 'https://pristino-production.up.railway.app';
-const accessTokenKey = 'pristino_access_token';
-const refreshTokenKey = 'pristino_refresh_token';
+const apiConfiguration = resolveApiConfiguration(
+  process.env.EXPO_PUBLIC_API_URL,
+  __DEV__,
+);
+const sessionKey = 'pristino_session_v2';
+const legacyAccessTokenKey = 'pristino_access_token';
+const legacyRefreshTokenKey = 'pristino_refresh_token';
 const inspectionStages: Array<{ id: InspectionStage; short: string; label: string }> = [
   { id: 'lot', short: '01', label: 'Lote' },
   { id: 'photo', short: '02', label: 'Foto' },
@@ -128,14 +253,24 @@ const inspectionStages: Array<{ id: InspectionStage; short: string; label: strin
 ];
 const defaultHealthRecordForm = {
   workerId: '',
-  temperature: '36.5',
+  temperature: '',
   hasSymptoms: false,
   symptoms: '',
   hasHandWounds: false,
   handWoundsDesc: '',
-  isFitForWork: true,
+  isFitForWork: null as boolean | null,
 };
-let mobileRefreshPromise: Promise<AuthResponse | null> | null = null;
+const defaultInspectionForm = {
+  metabisulfiteMeasured: null as boolean | null,
+  metabisulfiteEstimated: '',
+  metabisulfiteMin: '',
+  metabisulfiteMax: '',
+  wssvAssessed: null as boolean | null,
+  wssvDetected: null as boolean | null,
+  wssvConfidence: '',
+  wssvLesionCount: '',
+};
+const mobileRefreshPromises = new Map<string, Promise<AuthResponse | null>>();
 
 export default function App() {
   const inferenceAvailability = getInferenceAvailability();
@@ -143,46 +278,49 @@ export default function App() {
   const busyRef = useRef(false);
   const inspectionRequestIdRef = useRef(Crypto.randomUUID());
   const draftPhotoIdRef = useRef<string | null>(null);
+  const traceRequestRef = useRef(0);
+  const usersRequestRef = useRef(0);
   const [permission, requestPermission] = useCameraPermissions();
   const [isPending, setIsPending] = useState(false);
   const { width } = useWindowDimensions();
   const isCompact = width < 600;
 
   const [reduceMotion, setReduceMotion] = useState(true);
-  const [apiUrl, setApiUrl] = useState(defaultApiUrl);
+  const apiUrl = apiConfiguration.apiUrl;
   const [token, setToken] = useState<string | null>(null);
+  const [sessionOrigin, setSessionOrigin] = useState<string | null>(null);
   const [me, setMe] = useState<User | null>(null);
   const [activeMode, setActiveMode] = useState<AuthenticatedMode>('inspection');
   const [inspectionStage, setInspectionStage] = useState<InspectionStage>('lot');
   const [lots, setLots] = useState<Lot[]>([]);
   const [marketRules, setMarketRules] = useState<MarketRule[]>([]);
+  const [authorizedUsers, setAuthorizedUsers] = useState<User[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersNotice, setUsersNotice] = useState<string | null>(null);
   const [selectedLotId, setSelectedLotId] = useState<string>('');
+  const [lotTrace, setLotTrace] = useState<LotTrace | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [traceError, setTraceError] = useState<string | null>(null);
+  const [structuredEvidenceNotice, setStructuredEvidenceNotice] = useState<string | null>(null);
   const [capturedPhotoUri, setCapturedPhotoUri] = useState<string | null>(null);
   const [showCamera, setShowCamera] = useState(false);
   const [lastInspection, setLastInspection] = useState<InspectionResponse | null>(null);
   const [lastReport, setLastReport] = useState<ReportResponse | null>(null);
   const [lastAnchor, setLastAnchor] = useState<AnchorResponse | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(apiConfiguration.error);
   const [success, setSuccess] = useState<string | null>(null);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
-  const [inspectionForm, setInspectionForm] = useState({
-    metabisulfiteEstimated: '95',
-    metabisulfiteMin: '80',
-    metabisulfiteMax: '110',
-    wssvDetected: false,
-    wssvConfidence: '0.12',
-    wssvLesionCount: '0',
-  });
+  const [inspectionForm, setInspectionForm] = useState(defaultInspectionForm);
   const [healthRecordForm, setHealthRecordForm] = useState(defaultHealthRecordForm);
 
   useEffect(() => {
-    void initializeOfflineQueue().then(refreshPendingCount);
-    void SecureStore.getItemAsync(accessTokenKey).then((storedToken) => {
-      if (storedToken) {
-        setToken(storedToken);
-      }
+    void initializeOfflineQueue().catch(handleError);
+    void restoreStoredSession(apiConfiguration).then((storedSession) => {
+      if (!storedSession) return;
+      setToken(storedSession.accessToken);
+      setSessionOrigin(storedSession.apiOrigin);
     });
 
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
@@ -192,6 +330,15 @@ export default function App() {
     );
     return () => subscription.remove();
   }, []);
+
+  useEffect(() => {
+    if (!me || !sessionOrigin) {
+      setPendingCount(0);
+      return;
+    }
+
+    void refreshPendingCount(me);
+  }, [me, sessionOrigin]);
 
   useEffect(() => {
     if (!token || me) {
@@ -219,11 +366,18 @@ export default function App() {
     }
 
     setToken(null);
+    setSessionOrigin(null);
     setMe(null);
     setLots([]);
     setMarketRules([]);
+    usersRequestRef.current += 1;
+    setAuthorizedUsers([]);
+    setUsersLoading(false);
+    setUsersNotice(null);
     setSelectedLotId('');
+    clearTraceState();
     resetLotArtifacts();
+    void clearStoredSession(sessionOrigin ?? undefined);
   }
 
   async function request<T>(
@@ -231,28 +385,37 @@ export default function App() {
     currentToken: string | null,
     method = 'GET',
     body?: unknown,
+    authenticatedOrigin = sessionOrigin,
   ) {
-    const storedToken = currentToken
-      ? await SecureStore.getItemAsync(accessTokenKey)
-      : null;
+    if (!apiConfiguration.apiOrigin) {
+      throw new Error(apiConfiguration.error ?? 'La configuración del API no es válida.');
+    }
+    if (currentToken && authenticatedOrigin !== apiConfiguration.apiOrigin) {
+      throw new Error('La sesión no pertenece al origen configurado del API.');
+    }
+
     return apiRequest<T>(
       apiUrl,
       path,
-      storedToken ?? currentToken,
+      currentToken,
       method,
       body,
+      apiConfiguration.apiOrigin,
       applyRefreshedSession,
     );
   }
 
-  async function loadDashboard(currentToken: string) {
+  async function loadDashboard(
+    currentToken: string,
+    authenticatedOrigin = sessionOrigin,
+  ) {
     setError(null);
 
     try {
       const [profile, lotsResponse, rulesResponse] = await Promise.all([
-        request<User>('/auth/me', currentToken),
-        request<Lot[]>('/lots', currentToken),
-        request<MarketRule[]>('/market-rules', currentToken),
+        request<User>('/auth/me', currentToken, 'GET', undefined, authenticatedOrigin),
+        request<Lot[]>('/lots', currentToken, 'GET', undefined, authenticatedOrigin),
+        request<MarketRule[]>('/market-rules', currentToken, 'GET', undefined, authenticatedOrigin),
       ]);
 
       setMe(profile);
@@ -261,8 +424,101 @@ export default function App() {
       setSelectedLotId((current) =>
         lotsResponse.some((lot) => lot.id === current) ? current : lotsResponse[0]?.id || '',
       );
+      if (canRoleWrite(profile.role)) {
+        void loadAuthorizedUsers(profile, currentToken, authenticatedOrigin);
+      } else {
+        usersRequestRef.current += 1;
+        setAuthorizedUsers([]);
+        setUsersLoading(false);
+        setUsersNotice(null);
+      }
     } catch (loadError) {
       handleError(loadError);
+    }
+  }
+
+  async function loadAuthorizedUsers(
+    profile: User,
+    currentToken: string,
+    authenticatedOrigin = sessionOrigin,
+  ) {
+    const requestId = ++usersRequestRef.current;
+    setUsersLoading(true);
+    setUsersNotice(null);
+    try {
+      const response = await request<User[]>(
+        '/users',
+        currentToken,
+        'GET',
+        undefined,
+        authenticatedOrigin,
+      );
+      if (requestId !== usersRequestRef.current) return;
+      setAuthorizedUsers(
+        response.filter(
+          (user) =>
+            user.isActive &&
+            (profile.role === 'ADMIN' || user.companyId === profile.companyId),
+        ),
+      );
+    } catch (usersError) {
+      if (requestId !== usersRequestRef.current) return;
+      setAuthorizedUsers([]);
+      setUsersNotice(
+        usersError instanceof ApiRequestError && usersError.status === 403
+          ? 'Tu rol no está autorizado para consultar el directorio. El resto de la aplicación sigue disponible.'
+          : `No se pudo cargar el directorio de operarios: ${getErrorMessage(usersError)}`,
+      );
+    } finally {
+      if (requestId === usersRequestRef.current) setUsersLoading(false);
+    }
+  }
+
+  async function loadLotTrace(
+    lotId: string,
+    currentToken = token,
+    authenticatedOrigin = sessionOrigin,
+  ) {
+    if (!lotId || !currentToken || !authenticatedOrigin) return;
+    const requestId = ++traceRequestRef.current;
+    setTraceLoading(true);
+    setTraceError(null);
+    setStructuredEvidenceNotice(null);
+
+    try {
+      const trace = await request<LotTrace>(
+        `/lots/${encodeURIComponent(lotId)}/trace`,
+        currentToken,
+        'GET',
+        undefined,
+        authenticatedOrigin,
+      );
+      if (requestId !== traceRequestRef.current) return;
+
+      let inspections = trace.inspections;
+      try {
+        inspections = await request<TraceInspection[]>(
+          `/inspections?lotId=${encodeURIComponent(lotId)}`,
+          currentToken,
+          'GET',
+          undefined,
+          authenticatedOrigin,
+        );
+      } catch (evidenceError) {
+        if (requestId !== traceRequestRef.current) return;
+        setStructuredEvidenceNotice(
+          `La traza está disponible, pero no se pudo ampliar la evidencia de laboratorio: ${getErrorMessage(evidenceError)}`,
+        );
+      }
+
+      if (requestId !== traceRequestRef.current) return;
+      setLotTrace({ ...trace, inspections });
+    } catch (loadError) {
+      if (requestId !== traceRequestRef.current) return;
+      setLotTrace(null);
+      setTraceError(getErrorMessage(loadError));
+    } finally {
+      if (requestId === traceRequestRef.current) setTraceLoading(false);
     }
   }
 
@@ -280,54 +536,92 @@ export default function App() {
     setSuccess(null);
   }
 
-  function resetLotArtifacts() {
+  function resetInspectionDraft() {
     setCapturedPhotoUri(null);
     setShowCamera(false);
+    setInspectionForm(defaultInspectionForm);
+    inspectionRequestIdRef.current = Crypto.randomUUID();
+    draftPhotoIdRef.current = null;
+  }
+
+  function resetLotArtifacts() {
+    resetInspectionDraft();
     setLastInspection(null);
     setLastReport(null);
     setLastAnchor(null);
     setHealthRecordForm(defaultHealthRecordForm);
-    inspectionRequestIdRef.current = Crypto.randomUUID();
-    draftPhotoIdRef.current = null;
+  }
+
+  function clearTraceState() {
+    traceRequestRef.current += 1;
+    setLotTrace(null);
+    setTraceLoading(false);
+    setTraceError(null);
+    setStructuredEvidenceNotice(null);
   }
 
   function handleSelectLot(lotId: string) {
     if (isPending) return;
     if (lotId !== selectedLotId) {
       resetLotArtifacts();
+      clearTraceState();
     }
     clearMessages();
     setSelectedLotId(lotId);
     setInspectionStage('photo');
+    void loadLotTrace(lotId);
   }
 
   function handleModeChange(mode: AuthenticatedMode) {
     if (isPending) return;
     setShowCamera(false);
     setActiveMode(mode);
+    if (mode === 'evidence' && selectedLotId) {
+      void loadLotTrace(selectedLotId);
+    }
   }
 
-  function resetSession() {
-    const storedRefreshToken = SecureStore.getItemAsync(refreshTokenKey);
-    void storedRefreshToken.then((refreshToken) => {
-      if (refreshToken) {
-        void apiRequest(apiUrl, '/auth/logout', null, 'POST', { refreshToken }).catch(
-          () => undefined,
-        );
-      }
-      return Promise.all([
-        SecureStore.deleteItemAsync(accessTokenKey),
-        SecureStore.deleteItemAsync(refreshTokenKey),
-      ]);
-    });
+  function clearSessionState() {
     setToken(null);
+    setSessionOrigin(null);
     setMe(null);
     setLots([]);
     setMarketRules([]);
+    usersRequestRef.current += 1;
+    setAuthorizedUsers([]);
+    setUsersLoading(false);
+    setUsersNotice(null);
+    clearTraceState();
     resetLotArtifacts();
     setSelectedLotId('');
     setActiveMode('inspection');
     setInspectionStage('lot');
+    setLoginForm((current) => ({ ...current, password: '' }));
+  }
+
+  function handleLogout() {
+    clearMessages();
+
+    runAction(async () => {
+      const storedSession = await readStoredSession();
+      try {
+        if (storedSession) {
+          await apiRequest(
+            storedSession.apiUrl,
+            '/auth/logout',
+            null,
+            'POST',
+            { refreshToken: storedSession.refreshToken },
+            storedSession.apiOrigin,
+          );
+        }
+      } catch {
+        // Local logout must still revoke access on this device when the API is unreachable.
+      } finally {
+        await clearStoredSession(storedSession?.apiOrigin);
+        clearSessionState();
+      }
+    });
   }
 
   function handleAuth() {
@@ -335,6 +629,9 @@ export default function App() {
 
     runAction(async () => {
       try {
+        if (!apiConfiguration.apiOrigin) {
+          throw new Error(apiConfiguration.error ?? 'La configuración del API no es válida.');
+        }
         const response = await request<AuthResponse>(
           '/auth/login',
           null,
@@ -342,13 +639,12 @@ export default function App() {
           loginForm,
         );
 
-        await Promise.all([
-          SecureStore.setItemAsync(accessTokenKey, response.accessToken),
-          SecureStore.setItemAsync(refreshTokenKey, response.refreshToken),
-        ]);
+        await persistStoredSession(apiUrl, apiConfiguration.apiOrigin, response);
         setToken(response.accessToken);
+        setSessionOrigin(apiConfiguration.apiOrigin);
         setMe(response.user);
-        await loadDashboard(response.accessToken);
+        setLoginForm((current) => ({ ...current, password: '' }));
+        await loadDashboard(response.accessToken, apiConfiguration.apiOrigin);
         setSuccess('Sesión iniciada. Credenciales guardadas en el almacén seguro.');
       } catch (authError) {
         handleError(authError);
@@ -376,6 +672,16 @@ export default function App() {
     });
   }
 
+  function handleReviewInspection() {
+    clearMessages();
+    try {
+      buildInspectionPayload(inspectionForm, inspectionRequestIdRef.current);
+      setInspectionStage('review');
+    } catch (reviewError) {
+      handleError(reviewError);
+    }
+  }
+
   function handleSubmitInspection() {
     clearMessages();
 
@@ -394,56 +700,25 @@ export default function App() {
             throw new Error('Captura y confirma una foto primero.');
           }
 
-          const findingInputs = [
-            inspectionForm.metabisulfiteEstimated,
-            inspectionForm.metabisulfiteMin,
-            inspectionForm.metabisulfiteMax,
-            inspectionForm.wssvConfidence,
-            inspectionForm.wssvLesionCount,
-          ];
-          if (findingInputs.some((value) => value.trim() === '')) {
-            throw new Error('Completa todos los hallazgos numéricos antes de registrar.');
+          if (!me || !sessionOrigin || !apiConfiguration.apiOrigin) {
+            throw new Error('La sesión no tiene un origen e identidad verificables.');
           }
-          const numericFindings = findingInputs.map(Number);
-          if (numericFindings.some((value) => !Number.isFinite(value))) {
-            throw new Error('Revisa los hallazgos: todos los campos numéricos deben ser válidos.');
-          }
-          if (numericFindings.slice(0, 3).some((value) => value < 0)) {
-            throw new Error('Los valores de metabisulfito no pueden ser negativos.');
-          }
-          if (numericFindings[1] > numericFindings[0] || numericFindings[0] > numericFindings[2]) {
-            throw new Error('El intervalo debe cumplir mínimo ≤ estimado ≤ máximo.');
-          }
-          if (numericFindings[3] < 0 || numericFindings[3] > 1) {
-            throw new Error('La confianza WSSV declarada debe estar entre 0 y 1.');
-          }
-          if (!Number.isInteger(numericFindings[4]) || numericFindings[4] < 0) {
-            throw new Error('La cantidad de lesiones debe ser un entero no negativo.');
-          }
-
-          const inspectionPayload = {
-            clientRequestId: inspectionRequestIdRef.current,
-            source: 'MANUAL' as const,
-            metabisulfiteEstimated: numericFindings[0],
-            metabisulfiteMin: numericFindings[1],
-            metabisulfiteMax: numericFindings[2],
-            wssvDetected: inspectionForm.wssvDetected,
-            wssvConfidence: numericFindings[3],
-            wssvLesionCount: numericFindings[4],
-          };
+          const inspectionPayload = buildInspectionPayload(
+            inspectionForm,
+            inspectionRequestIdRef.current,
+          );
           const network = await Network.getNetworkStateAsync();
 
           if (!network.isConnected || !network.isInternetReachable) {
             await enqueueInspection({
+              ...getQueueScope(me, sessionOrigin),
               lotId: selectedLotId,
               photoUri: capturedPhotoUri,
               photoId: draftPhotoIdRef.current,
               payload: inspectionPayload,
             });
-            await refreshPendingCount();
-            inspectionRequestIdRef.current = Crypto.randomUUID();
-            draftPhotoIdRef.current = null;
-            setCapturedPhotoUri(null);
+            await refreshPendingCount(me);
+            resetInspectionDraft();
             setInspectionStage('lot');
             setLastInspection(null);
             setLastReport(null);
@@ -458,6 +733,7 @@ export default function App() {
               `/lots/${selectedLotId}/photos/upload`,
               token,
               capturedPhotoUri,
+              sessionOrigin,
               applyRefreshedSession,
             );
             draftPhotoIdRef.current = photo.id;
@@ -475,14 +751,13 @@ export default function App() {
           );
 
           setLastInspection(inspection);
-          inspectionRequestIdRef.current = Crypto.randomUUID();
-          draftPhotoIdRef.current = null;
-          setCapturedPhotoUri(null);
+          resetInspectionDraft();
           setInspectionStage('lot');
           setLastReport(null);
           setLastAnchor(null);
           setSuccess('Inspección manual registrada. El semáforo fue recalculado por el servidor.');
           await loadDashboard(token);
+          await loadLotTrace(selectedLotId, token);
       } catch (inspectionError) {
         handleError(inspectionError);
       }
@@ -494,7 +769,7 @@ export default function App() {
 
     runAction(async () => {
       try {
-          if (!token) {
+          if (!token || !me || !sessionOrigin) {
             throw new Error('Debes iniciar sesión.');
           }
           if (me?.role === 'IMPORTER') {
@@ -506,42 +781,63 @@ export default function App() {
             throw new Error('Aún no hay conexión a internet. La cola local permanece intacta.');
           }
 
-          const pending = await getPendingInspections();
+          const scope = getQueueScope(me, sessionOrigin);
+          const pending = await getPendingInspections(scope);
+          let synchronized = 0;
+          let failed = 0;
           for (const item of pending) {
-            let photoId = item.photoId;
-            if (!photoId) {
-              const photo = await uploadPhoto(
-                apiUrl,
-                `/lots/${item.lotId}/photos/upload`,
-                token,
-                item.photoUri,
-                applyRefreshedSession,
-              );
-              photoId = photo.id;
-              await setPendingPhotoId(item.id, photoId);
+            await markPendingAttempt(item.id, scope);
+            try {
+              if (item.schemaVersion !== offlineQueueSchemaVersion) {
+                throw new Error(
+                  `Versión de cola ${item.schemaVersion} no compatible con esta aplicación.`,
+                );
+              }
+              const payload = parseInspectionPayload(item.payloadJson);
+              let photoId = item.photoId;
+              if (!photoId) {
+                const photo = await uploadPhoto(
+                  apiUrl,
+                  `/lots/${item.lotId}/photos/upload`,
+                  token,
+                  item.photoUri,
+                  sessionOrigin,
+                  applyRefreshedSession,
+                );
+                photoId = photo.id;
+                await setPendingPhotoId(item.id, scope, photoId);
+              }
+              await request('/inspections', token, 'POST', {
+                lotId: item.lotId,
+                photoId,
+                ...payload,
+              });
+              await removePendingInspection(item.id, scope);
+              synchronized += 1;
+            } catch (itemError) {
+              failed += 1;
+              await markPendingFailure(item.id, scope, getErrorMessage(itemError));
             }
-            await request('/inspections', token, 'POST', {
-              lotId: item.lotId,
-              photoId,
-              ...item.payload,
-            });
-            await removePendingInspection(item.id);
           }
 
-          await refreshPendingCount();
-          await loadDashboard(token);
+          await refreshPendingCount(me);
+          if (synchronized > 0) await loadDashboard(token);
           setLastInspection(null);
           setLastReport(null);
           setLastAnchor(null);
-          setSuccess(`${pending.length} inspecciones sincronizadas con el servidor.`);
+          setSuccess(`${synchronized} inspecciones sincronizadas; ${failed} pendientes de reintento.`);
       } catch (syncError) {
         handleError(syncError);
       }
     });
   }
 
-  async function refreshPendingCount() {
-    const pending = await getPendingInspections();
+  async function refreshPendingCount(user = me) {
+    if (!user || !sessionOrigin) {
+      setPendingCount(0);
+      return;
+    }
+    const pending = await getPendingInspections(getQueueScope(user, sessionOrigin));
     setPendingCount(pending.length);
   }
 
@@ -588,6 +884,7 @@ export default function App() {
           }
 
           await loadDashboard(token);
+          await loadLotTrace(selectedLotId, token);
       } catch (reportError) {
         handleError(reportError);
       }
@@ -609,12 +906,34 @@ export default function App() {
             throw new Error('Selecciona un lote.');
           }
           if (!healthRecordForm.workerId) {
-            throw new Error('Ingresa el ID del operario.');
+            throw new Error('Selecciona un operario autorizado.');
+          }
+          if (!availableWorkers.some((worker) => worker.id === healthRecordForm.workerId)) {
+            throw new Error('El operario seleccionado no pertenece al ámbito del lote activo.');
+          }
+          if (healthRecordForm.hasSymptoms && !healthRecordForm.symptoms.trim()) {
+            throw new Error('Describe los síntomas declarados.');
+          }
+          if (healthRecordForm.hasHandWounds && !healthRecordForm.handWoundsDesc.trim()) {
+            throw new Error('Describe las heridas declaradas.');
+          }
+          if (healthRecordForm.isFitForWork === null) {
+            throw new Error('Declara explícitamente si el operario es apto para el trabajo.');
+          }
+          if (
+            healthRecordForm.isFitForWork &&
+            (healthRecordForm.hasSymptoms || healthRecordForm.hasHandWounds)
+          ) {
+            throw new Error('Un operario con síntomas o heridas no puede declararse apto.');
           }
 
-          const temperature = Number(healthRecordForm.temperature);
-          if (!Number.isFinite(temperature)) {
-            throw new Error('Ingresa una temperatura válida.');
+          const temperatureText = healthRecordForm.temperature.trim();
+          const temperature = temperatureText === '' ? undefined : Number(temperatureText);
+          if (
+            temperature !== undefined &&
+            (!Number.isFinite(temperature) || temperature < 30 || temperature > 45)
+          ) {
+            throw new Error('La temperatura debe estar entre 30 y 45 °C, o dejarse vacía.');
           }
 
           await request(
@@ -625,16 +944,22 @@ export default function App() {
               workerId: healthRecordForm.workerId,
               temperature,
               hasSymptoms: healthRecordForm.hasSymptoms,
-              symptoms: healthRecordForm.symptoms || undefined,
+              symptoms: healthRecordForm.hasSymptoms
+                ? healthRecordForm.symptoms.trim()
+                : undefined,
               hasHandWounds: healthRecordForm.hasHandWounds,
-              handWoundsDesc: healthRecordForm.handWoundsDesc || undefined,
+              handWoundsDesc: healthRecordForm.hasHandWounds
+                ? healthRecordForm.handWoundsDesc.trim()
+                : undefined,
               isFitForWork: healthRecordForm.isFitForWork,
             },
           );
 
+          setHealthRecordForm(defaultHealthRecordForm);
           setLastReport(null);
           setLastAnchor(null);
           setSuccess('Registro sanitario agregado. Genera un nuevo reporte para incluir este cambio.');
+          await loadLotTrace(selectedLotId, token);
       } catch (recordError) {
         handleError(recordError);
       }
@@ -643,6 +968,9 @@ export default function App() {
 
   const selectedLot = lots.find((lot) => lot.id === selectedLotId) ?? null;
   const canWrite = me?.role === 'ADMIN' || me?.role === 'SUPERVISOR';
+  const availableWorkers = selectedLot
+    ? authorizedUsers.filter((user) => user.companyId === selectedLot.company.id && user.isActive)
+    : [];
   const stageIndex = inspectionStages.findIndex((stage) => stage.id === inspectionStage);
 
   function isStageEnabled(stage: InspectionStage) {
@@ -715,6 +1043,7 @@ export default function App() {
                       label="Iniciar sesión"
                       onPress={handleAuth}
                       isPending={isPending}
+                      disabled={!apiConfiguration.apiOrigin}
                       reduceMotion={reduceMotion}
                     />
                     <View style={styles.adminNotice}>
@@ -728,19 +1057,18 @@ export default function App() {
                 </View>
 
                 <View style={styles.authSecondary}>
-                  <Card code="ENTORNO" title="Conexión activa">
-                    <FormField
+                  <Card
+                    code="ENTORNO"
+                    title={apiConfiguration.apiOrigin ? 'Conexión configurada' : 'Configuración requerida'}
+                  >
+                    <InfoRow
                       label="URL base del API"
-                      value={apiUrl}
-                      onChangeText={setApiUrl}
-                      autoCapitalize="none"
-                      keyboardType="url"
-                      autoComplete="url"
-                      returnKeyType="done"
+                      value={apiUrl || 'EXPO_PUBLIC_API_URL no definida'}
+                      selectable={Boolean(apiUrl)}
                     />
                     <Text style={styles.helpText}>
-                      Verifica el entorno antes de iniciar una operación. Las escrituras se enviarán a
-                      este servidor.
+                      La URL se fija al compilar mediante EXPO_PUBLIC_API_URL. Una sesión nunca se
+                      reutiliza en un origen diferente.
                     </Text>
                   </Card>
                 </View>
@@ -751,7 +1079,7 @@ export default function App() {
                   me={me}
                   pendingCount={pendingCount}
                   onSync={handleSyncPending}
-                  onLogout={resetSession}
+                  onLogout={handleLogout}
                   isPending={isPending}
                   canWrite={canWrite}
                   reduceMotion={reduceMotion}
@@ -878,88 +1206,138 @@ export default function App() {
                         <Card code="03 / MANUAL" title="Registra los hallazgos">
                           <SelectedLotStrip lot={selectedLot} />
                           <EvidenceNotice inferenceReason={inferenceAvailability.reason} />
-                          <FormField
-                            label="Metabisulfito estimado (ppm)"
-                            value={inspectionForm.metabisulfiteEstimated}
-                            onChangeText={(value) =>
-                              setInspectionForm((current) => ({
-                                ...current,
-                                metabisulfiteEstimated: value,
-                              }))
-                            }
-                            keyboardType="numeric"
-                            returnKeyType="next"
-                          />
-                          <View style={[styles.fieldGrid, isCompact ? styles.stackLayout : null]}>
-                            <View style={styles.flexField}>
-                              <FormField
-                                label="Mínimo (ppm)"
-                                value={inspectionForm.metabisulfiteMin}
-                                onChangeText={(value) =>
-                                  setInspectionForm((current) => ({
-                                    ...current,
-                                    metabisulfiteMin: value,
-                                  }))
-                                }
-                                keyboardType="numeric"
-                              />
-                            </View>
-                            <View style={styles.flexField}>
-                              <FormField
-                                label="Máximo (ppm)"
-                                value={inspectionForm.metabisulfiteMax}
-                                onChangeText={(value) =>
-                                  setInspectionForm((current) => ({
-                                    ...current,
-                                    metabisulfiteMax: value,
-                                  }))
-                                }
-                                keyboardType="numeric"
-                              />
-                            </View>
-                          </View>
-                          <SwitchField
-                            label="WSSV observado"
-                            description="Declaración manual; no equivale a confirmación de laboratorio."
-                            value={inspectionForm.wssvDetected}
+                          <DeclarationField
+                            label="Medición manual de metabisulfito"
+                            description="Declara si hubo una medición; no se asumirá un valor por defecto."
+                            value={inspectionForm.metabisulfiteMeasured}
+                            trueLabel="Medido"
+                            falseLabel="No medido"
                             onValueChange={(value) =>
                               setInspectionForm((current) => ({
                                 ...current,
-                                wssvDetected: value,
+                                metabisulfiteMeasured: value,
+                                ...(value
+                                  ? {}
+                                  : {
+                                      metabisulfiteEstimated: '',
+                                      metabisulfiteMin: '',
+                                      metabisulfiteMax: '',
+                                    }),
                               }))
                             }
                           />
-                          <View style={[styles.fieldGrid, isCompact ? styles.stackLayout : null]}>
-                            <View style={styles.flexField}>
+                          {inspectionForm.metabisulfiteMeasured ? (
+                            <>
                               <FormField
-                                label="Confianza declarada (0–1)"
-                                value={inspectionForm.wssvConfidence}
+                                label="Metabisulfito estimado (ppm)"
+                                value={inspectionForm.metabisulfiteEstimated}
                                 onChangeText={(value) =>
                                   setInspectionForm((current) => ({
                                     ...current,
-                                    wssvConfidence: value,
+                                    metabisulfiteEstimated: value,
                                   }))
                                 }
                                 keyboardType="numeric"
+                                returnKeyType="next"
                               />
-                            </View>
-                            <View style={styles.flexField}>
-                              <FormField
-                                label="Lesiones observadas"
-                                value={inspectionForm.wssvLesionCount}
-                                onChangeText={(value) =>
+                              <View style={[styles.fieldGrid, isCompact ? styles.stackLayout : null]}>
+                                <View style={styles.flexField}>
+                                  <FormField
+                                    label="Mínimo (ppm)"
+                                    value={inspectionForm.metabisulfiteMin}
+                                    onChangeText={(value) =>
+                                      setInspectionForm((current) => ({
+                                        ...current,
+                                        metabisulfiteMin: value,
+                                      }))
+                                    }
+                                    keyboardType="numeric"
+                                  />
+                                </View>
+                                <View style={styles.flexField}>
+                                  <FormField
+                                    label="Máximo (ppm)"
+                                    value={inspectionForm.metabisulfiteMax}
+                                    onChangeText={(value) =>
+                                      setInspectionForm((current) => ({
+                                        ...current,
+                                        metabisulfiteMax: value,
+                                      }))
+                                    }
+                                    keyboardType="numeric"
+                                  />
+                                </View>
+                              </View>
+                            </>
+                          ) : null}
+                          <DeclarationField
+                            label="Evaluación visual de WSSV"
+                            description="Declara si se realizó la evaluación manual de la muestra."
+                            value={inspectionForm.wssvAssessed}
+                            trueLabel="Evaluado"
+                            falseLabel="No evaluado"
+                            onValueChange={(value) =>
+                              setInspectionForm((current) => ({
+                                ...current,
+                                wssvAssessed: value,
+                                ...(value
+                                  ? {}
+                                  : {
+                                      wssvDetected: null,
+                                      wssvConfidence: '',
+                                      wssvLesionCount: '',
+                                    }),
+                              }))
+                            }
+                          />
+                          {inspectionForm.wssvAssessed ? (
+                            <>
+                              <DeclarationField
+                                label="Resultado visual WSSV"
+                                description="Esta observación manual no equivale a confirmación de laboratorio."
+                                value={inspectionForm.wssvDetected}
+                                trueLabel="Detectado"
+                                falseLabel="No detectado"
+                                onValueChange={(value) =>
                                   setInspectionForm((current) => ({
                                     ...current,
-                                    wssvLesionCount: value,
+                                    wssvDetected: value,
                                   }))
                                 }
-                                keyboardType="numeric"
                               />
-                            </View>
-                          </View>
+                              <View style={[styles.fieldGrid, isCompact ? styles.stackLayout : null]}>
+                                <View style={styles.flexField}>
+                                  <FormField
+                                    label="Confianza declarada (0–1)"
+                                    value={inspectionForm.wssvConfidence}
+                                    onChangeText={(value) =>
+                                      setInspectionForm((current) => ({
+                                        ...current,
+                                        wssvConfidence: value,
+                                      }))
+                                    }
+                                    keyboardType="numeric"
+                                  />
+                                </View>
+                                <View style={styles.flexField}>
+                                  <FormField
+                                    label="Lesiones observadas"
+                                    value={inspectionForm.wssvLesionCount}
+                                    onChangeText={(value) =>
+                                      setInspectionForm((current) => ({
+                                        ...current,
+                                        wssvLesionCount: value,
+                                      }))
+                                    }
+                                    keyboardType="numeric"
+                                  />
+                                </View>
+                              </View>
+                            </>
+                          ) : null}
                           <ActionButton
                             label="Revisar registro"
-                            onPress={() => setInspectionStage('review')}
+                            onPress={handleReviewInspection}
                             reduceMotion={reduceMotion}
                           />
                         </Card>
@@ -972,13 +1350,42 @@ export default function App() {
                             rows={[
                               ['Fuente', 'MANUAL · NO VERIFICADA'],
                               ['Foto', capturedPhotoUri ? 'CAPTURADA' : 'FALTANTE'],
-                              ['Metabisulfito', `${inspectionForm.metabisulfiteEstimated} ppm`],
+                              [
+                                'Metabisulfito',
+                                inspectionForm.metabisulfiteMeasured === null
+                                  ? 'SIN DECLARAR'
+                                  : inspectionForm.metabisulfiteMeasured
+                                    ? `${inspectionForm.metabisulfiteEstimated} ppm`
+                                    : 'NO MEDIDO',
+                              ],
                               [
                                 'Intervalo declarado',
-                                `${inspectionForm.metabisulfiteMin}–${inspectionForm.metabisulfiteMax} ppm`,
+                                inspectionForm.metabisulfiteMeasured === null
+                                  ? 'SIN DECLARAR'
+                                  : inspectionForm.metabisulfiteMeasured
+                                    ? `${inspectionForm.metabisulfiteMin}–${inspectionForm.metabisulfiteMax} ppm`
+                                    : 'NO MEDIDO',
                               ],
-                              ['WSSV observado', inspectionForm.wssvDetected ? 'SÍ' : 'NO'],
-                              ['Lesiones', inspectionForm.wssvLesionCount],
+                              [
+                                'WSSV observado',
+                                inspectionForm.wssvAssessed === null
+                                  ? 'SIN DECLARAR'
+                                  : !inspectionForm.wssvAssessed
+                                    ? 'NO EVALUADO'
+                                    : inspectionForm.wssvDetected === null
+                                      ? 'SIN DECLARAR'
+                                      : inspectionForm.wssvDetected
+                                        ? 'SÍ'
+                                        : 'NO',
+                              ],
+                              [
+                                'Lesiones',
+                                inspectionForm.wssvAssessed === null
+                                  ? 'SIN DECLARAR'
+                                  : inspectionForm.wssvAssessed
+                                    ? inspectionForm.wssvLesionCount
+                                    : 'NO EVALUADAS',
+                              ],
                             ]}
                           />
                           <Text style={styles.helpText}>
@@ -1020,16 +1427,30 @@ export default function App() {
                       ) : (
                         <Card code="SAN / 01" title="Condición del operario">
                           <SelectedLotStrip lot={selectedLot} />
-                          <FormField
-                            label="ID del operario"
-                            value={healthRecordForm.workerId}
-                            onChangeText={(value) =>
-                              setHealthRecordForm((current) => ({ ...current, workerId: value }))
+                          <WorkerSelector
+                            users={availableWorkers}
+                            loading={usersLoading}
+                            selectedId={healthRecordForm.workerId}
+                            onSelect={(workerId) =>
+                              setHealthRecordForm((current) => ({ ...current, workerId }))
                             }
-                            autoCapitalize="none"
                           />
+                          {usersNotice ? (
+                            <View style={styles.inlineNotice}>
+                              <Text style={styles.helpText}>{usersNotice}</Text>
+                              <ActionButton
+                                label="Reintentar directorio"
+                                onPress={() => {
+                                  if (me && token) void loadAuthorizedUsers(me, token);
+                                }}
+                                variant="secondary"
+                                compact
+                                reduceMotion={reduceMotion}
+                              />
+                            </View>
+                          ) : null}
                           <FormField
-                            label="Temperatura (°C)"
+                            label="Temperatura (°C, opcional)"
                             value={healthRecordForm.temperature}
                             onChangeText={(value) =>
                               setHealthRecordForm((current) => ({
@@ -1046,6 +1467,8 @@ export default function App() {
                               setHealthRecordForm((current) => ({
                                 ...current,
                                 hasSymptoms: value,
+                                symptoms: value ? current.symptoms : '',
+                                isFitForWork: value ? false : current.isFitForWork,
                               }))
                             }
                           />
@@ -1069,6 +1492,8 @@ export default function App() {
                               setHealthRecordForm((current) => ({
                                 ...current,
                                 hasHandWounds: value,
+                                handWoundsDesc: value ? current.handWoundsDesc : '',
+                                isFitForWork: value ? false : current.isFitForWork,
                               }))
                             }
                           />
@@ -1085,9 +1510,13 @@ export default function App() {
                               multiline
                             />
                           ) : null}
-                          <SwitchField
-                            label="Apto para el trabajo"
+                          <DeclarationField
+                            label="Aptitud para el trabajo"
+                            description="Declara la aptitud de forma explícita. Con síntomas o heridas solo puede registrarse como no apto."
                             value={healthRecordForm.isFitForWork}
+                            trueLabel="Apto"
+                            falseLabel="No apto"
+                            trueDisabled={healthRecordForm.hasSymptoms || healthRecordForm.hasHandWounds}
                             onValueChange={(value) =>
                               setHealthRecordForm((current) => ({
                                 ...current,
@@ -1113,6 +1542,20 @@ export default function App() {
                         title="Evidencia y reporte"
                         description="Consulta criterios, resultados y comprobantes sin confundir observación manual con validación."
                       />
+                      <Card code="LOTE / TRAZA" title="Selecciona el expediente">
+                        {lots.length === 0 ? (
+                          <Text style={styles.emptyText}>No hay lotes disponibles para consulta.</Text>
+                        ) : (
+                          lots.map((lot) => (
+                            <LotCard
+                              key={lot.id}
+                              lot={lot}
+                              selected={selectedLotId === lot.id}
+                              onPress={() => handleSelectLot(lot.id)}
+                            />
+                          ))
+                        )}
+                      </Card>
                       <Card code="MERCADOS" title="Criterios configurados">
                         {marketRules.length === 0 ? (
                           <Text style={styles.emptyText}>No hay reglas de mercado disponibles.</Text>
@@ -1136,6 +1579,32 @@ export default function App() {
                       </Card>
 
                       {lastInspection ? <InspectionResult inspection={lastInspection} /> : null}
+
+                      {traceLoading ? (
+                        <Card code="TRAZA" title="Cargando expediente">
+                          <ActivityIndicator color={colors.coral} accessibilityLabel="Cargando trazabilidad del lote" />
+                        </Card>
+                      ) : null}
+
+                      {!traceLoading && traceError ? (
+                        <Card code="TRAZA / ERROR" title="No se pudo cargar el expediente">
+                          <Text style={styles.bodyText} selectable>{traceError}</Text>
+                          <ActionButton
+                            label="Reintentar trazabilidad"
+                            onPress={() => void loadLotTrace(selectedLotId)}
+                            disabled={!selectedLotId}
+                            variant="secondary"
+                            reduceMotion={reduceMotion}
+                          />
+                        </Card>
+                      ) : null}
+
+                      {!traceLoading && lotTrace ? (
+                        <LotTraceView
+                          trace={lotTrace}
+                          structuredEvidenceNotice={structuredEvidenceNotice}
+                        />
+                      ) : null}
 
                       <Card code="REPORTE" title="Snapshot verificable">
                         <SelectedLotStrip lot={selectedLot} />
@@ -1230,7 +1699,7 @@ function AppHeader({ apiUrl, pendingCount }: { apiUrl: string; pendingCount: num
         <View style={styles.environmentCell}>
           <Text style={styles.environmentLabel}>ENTORNO ACTIVO</Text>
           <Text style={styles.environmentValue} selectable>
-            {apiUrl}
+            {apiUrl || 'NO CONFIGURADO'}
           </Text>
         </View>
         <View style={styles.queueCell}>
@@ -1493,6 +1962,110 @@ function SwitchField({
   );
 }
 
+function WorkerSelector({
+  users,
+  loading,
+  selectedId,
+  onSelect,
+}: {
+  users: User[];
+  loading: boolean;
+  selectedId: string;
+  onSelect: (userId: string) => void;
+}) {
+  return (
+    <View style={styles.fieldGroup}>
+      <Text style={styles.fieldLabel}>Operario autorizado</Text>
+      {loading ? (
+        <ActivityIndicator color={colors.coral} accessibilityLabel="Cargando operarios autorizados" />
+      ) : users.length === 0 ? (
+        <Text style={styles.emptyText}>
+          No hay usuarios activos disponibles en la empresa del lote.
+        </Text>
+      ) : (
+        <View style={styles.workerOptions} accessibilityRole="radiogroup">
+          {users.map((user) => {
+            const selected = selectedId === user.id;
+            return (
+              <Pressable
+                key={user.id}
+                style={({ pressed }) => [
+                  styles.workerOption,
+                  selected ? styles.workerOptionActive : null,
+                  pressed ? styles.pressedOpacity : null,
+                ]}
+                onPress={() => onSelect(user.id)}
+                accessibilityRole="radio"
+                accessibilityLabel={`${user.name}, ${user.email}`}
+                accessibilityState={{ checked: selected }}
+              >
+                <Text style={styles.workerName}>{user.name}</Text>
+                <Text style={styles.workerEmail} selectable>{user.email}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function DeclarationField({
+  label,
+  description,
+  value,
+  trueLabel,
+  falseLabel,
+  trueDisabled = false,
+  onValueChange,
+}: {
+  label: string;
+  description: string;
+  value: boolean | null;
+  trueLabel: string;
+  falseLabel: string;
+  trueDisabled?: boolean;
+  onValueChange: (value: boolean) => void;
+}) {
+  return (
+    <View style={styles.declarationField}>
+      <Text style={styles.switchLabel}>{label}</Text>
+      <Text style={styles.switchDescription}>{description}</Text>
+      <View style={styles.declarationOptions} accessibilityRole="radiogroup">
+        {[
+          { option: true, optionLabel: trueLabel },
+          { option: false, optionLabel: falseLabel },
+        ].map(({ option, optionLabel }) => (
+          <Pressable
+            key={String(option)}
+            style={({ pressed }) => [
+              styles.declarationOption,
+              value === option ? styles.declarationOptionActive : null,
+              option && trueDisabled ? styles.declarationOptionDisabled : null,
+              pressed ? styles.pressedOpacity : null,
+            ]}
+            onPress={() => onValueChange(option)}
+            disabled={option && trueDisabled}
+            accessibilityRole="radio"
+            accessibilityLabel={`${label}: ${optionLabel}`}
+            accessibilityState={{ checked: value === option, disabled: option && trueDisabled }}
+          >
+            <Text
+              style={[
+                styles.declarationOptionText,
+                value === option ? styles.declarationOptionTextActive : null,
+              ]}
+            >
+              {optionLabel}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      {value === null ? <Text style={styles.declarationRequired}>DECLARACIÓN PENDIENTE</Text> : null}
+    </View>
+  );
+}
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 function ScalePressable({
@@ -1712,8 +2285,8 @@ function ReadOnlyNotice() {
       <Text style={styles.readOnlyCode}>MODO CONSULTA / IMPORTADOR</Text>
       <Text style={styles.readOnlyTitle}>Escritura restringida por rol</Text>
       <Text style={styles.bodyText}>
-        Puedes consultar los lotes y criterios cargados en esta sesión. La captura, sincronización,
-        sanidad y emisión de reportes requieren un perfil Supervisor o Administrador.
+        Puedes consultar lotes, inspecciones, laboratorio, sanidad, estados, reportes y anclajes.
+        La captura, sincronización, escritura sanitaria y emisión requieren un perfil Supervisor o Administrador.
       </Text>
     </View>
   );
@@ -1729,6 +2302,191 @@ function ManifestTable({ rows }: { rows: Array<[string, string]> }) {
         </View>
       ))}
     </View>
+  );
+}
+
+function LotTraceView({
+  trace,
+  structuredEvidenceNotice,
+}: {
+  trace: LotTrace;
+  structuredEvidenceNotice: string | null;
+}) {
+  const laboratoryEvidence = trace.inspections.flatMap((inspection) =>
+    inspection.laboratoryEvidence
+      ? [{ inspectionId: inspection.id, evidence: inspection.laboratoryEvidence }]
+      : [],
+  );
+
+  return (
+    <>
+      <Card code="HISTORIAL" title={`Inspecciones (${trace.inspections.length})`}>
+        {trace.inspections.length === 0 ? (
+          <Text style={styles.emptyText}>Este lote aún no tiene inspecciones.</Text>
+        ) : (
+          trace.inspections.map((inspection) => (
+            <View key={inspection.id} style={styles.traceEntry}>
+              <InfoRow label="Inspección" value={inspection.id} selectable mono />
+              <InfoRow label="Realizada" value={formatDate(inspection.conductedAt)} />
+              <InfoRow label="Estado / fuente" value={`${inspection.status} / ${inspection.source}`} />
+              <InfoRow
+                label="Metabisulfito de cribado"
+                value={formatMetabisulfiteRange(inspection)}
+              />
+              <InfoRow
+                label="WSSV de cribado"
+                value={formatBooleanResult(inspection.wssvDetected, 'Detectado', 'No detectado')}
+              />
+              <InfoRow
+                label="Confianza / lesiones"
+                value={`${formatNullableNumber(inspection.wssvConfidence)} / ${formatNullableNumber(inspection.wssvLesionCount)}`}
+              />
+              <InfoRow
+                label="Resultado de laboratorio"
+                value={inspection.labConfirmed
+                  ? `${inspection.labResultSource ?? 'FUENTE NO INDICADA'} / ${inspection.labReportRef ?? 'sin referencia'}`
+                  : 'Sin confirmación de laboratorio'}
+              />
+              {inspection.labConfirmed ? (
+                <InfoRow
+                  label="Analitos resumidos"
+                  value={`Metabisulfito: ${formatPpm(inspection.labMetabisulfite)} / WSSV: ${formatBooleanResult(inspection.labWssvResult, 'Detectado', 'No detectado')}`}
+                />
+              ) : null}
+            </View>
+          ))
+        )}
+      </Card>
+
+      <Card code="LAB / ESTRUCTURADO" title={`Evidencia de laboratorio (${laboratoryEvidence.length})`}>
+        {structuredEvidenceNotice ? (
+          <Text style={styles.warningText} selectable>{structuredEvidenceNotice}</Text>
+        ) : null}
+        {laboratoryEvidence.length === 0 ? (
+          <Text style={styles.emptyText}>
+            No hay evidencia estructurada firmada asociada a las inspecciones del lote.
+          </Text>
+        ) : (
+          laboratoryEvidence.map(({ inspectionId, evidence }) => (
+            <View key={evidence.id} style={styles.traceEntry}>
+              <InfoRow label="Inspección" value={inspectionId} selectable mono />
+              <InfoRow
+                label="Laboratorio"
+                value={`${evidence.laboratoryName} / ${evidence.laboratoryCountryCode}`}
+              />
+              <InfoRow
+                label="Acreditación"
+                value={formatAccreditation(evidence)}
+              />
+              <InfoRow label="Certificado" value={evidence.certificateRef} selectable />
+              <InfoRow label="SHA-256 del certificado" value={evidence.certificateSha256} selectable mono />
+              <InfoRow label="Certificado emitido" value={formatDate(evidence.certificateIssuedAt)} />
+              {evidence.analyses.map((analysis) => (
+                <View key={analysis.id} style={styles.analysisEntry}>
+                  <Text style={styles.analysisTitle}>{analysis.analyte}</Text>
+                  <InfoRow label="Resultado" value={formatAnalysisResult(analysis)} />
+                  <InfoRow
+                    label="Muestra"
+                    value={`${analysis.sampleId} / ${analysis.samplePart}${analysis.samplePartDetail ? ` / ${analysis.samplePartDetail}` : ''}`}
+                    selectable
+                  />
+                  <InfoRow
+                    label="Método"
+                    value={`${analysis.methodType} / ${analysis.methodCode} / ${analysis.methodName}${analysis.methodVersion ? ` / ${analysis.methodVersion}` : ''}`}
+                  />
+                  <InfoRow
+                    label="Recolectada / recibida"
+                    value={`${formatDate(analysis.sampleCollectedAt)} / ${formatDate(analysis.sampleReceivedAt)}`}
+                  />
+                  <InfoRow label="Analizado" value={formatDate(analysis.analyzedAt)} />
+                  <InfoRow
+                    label="Límites / incertidumbre"
+                    value={`LOD ${formatNullableNumber(analysis.limitOfDetection)} / LOQ ${formatNullableNumber(analysis.limitOfQuantification)} / ± ${formatNullableNumber(analysis.uncertainty)}`}
+                  />
+                </View>
+              ))}
+            </View>
+          ))
+        )}
+      </Card>
+
+      <Card code="ESTADOS" title={`Semáforos de mercado (${trace.lotMarketStatuses.length})`}>
+        {trace.lotMarketStatuses.length === 0 ? (
+          <Text style={styles.emptyText}>No hay estados de mercado calculados para este lote.</Text>
+        ) : (
+          trace.lotMarketStatuses.map((status) => {
+            const tone = getTrafficTone(status.trafficLight);
+            return (
+              <View key={status.id} style={styles.resultRow}>
+                <View style={styles.resultCopy}>
+                  <Text style={styles.resultMarket}>{status.market}</Text>
+                  <Text style={styles.resultReason}>{status.reason ?? 'Sin razón adicional.'}</Text>
+                  <Text style={styles.traceMeta}>Actualizado {formatDate(status.updatedAt)}</Text>
+                </View>
+                <View style={[styles.statusPill, { borderColor: tone, backgroundColor: `${tone}1F` }]}>
+                  <View style={[styles.statusDot, { backgroundColor: tone }]} />
+                  <Text style={[styles.resultStatus, { color: tone }]}>{status.trafficLight}</Text>
+                </View>
+              </View>
+            );
+          })
+        )}
+      </Card>
+
+      <Card code="SANIDAD" title={`Registros sanitarios (${trace.workerHealthRecords.length})`}>
+        {trace.workerHealthRecords.length === 0 ? (
+          <Text style={styles.emptyText}>No hay registros sanitarios vinculados a este lote.</Text>
+        ) : (
+          trace.workerHealthRecords.map((record) => (
+            <View key={record.id} style={styles.traceEntry}>
+              <InfoRow label="Operario" value={`${record.worker.name} / ${record.worker.email}`} selectable />
+              <InfoRow label="Registrado" value={formatDate(record.recordedAt)} />
+              <InfoRow label="Temperatura" value={record.temperature === null ? 'No registrada' : `${record.temperature} °C`} />
+              <InfoRow label="Síntomas" value={record.hasSymptoms ? record.symptoms ?? 'Declarados sin descripción' : 'No'} />
+              <InfoRow label="Heridas en manos" value={record.hasHandWounds ? record.handWoundsDesc ?? 'Declaradas sin descripción' : 'No'} />
+              <InfoRow label="Aptitud" value={record.isFitForWork ? 'APTO' : 'NO APTO'} />
+              <InfoRow label="Registrado por" value={`${record.recordedBy.name} / ${record.recordedBy.email}`} />
+            </View>
+          ))
+        )}
+      </Card>
+
+      <Card code="REPORTES / ANCLAJES" title={`Snapshots históricos (${trace.reports.length})`}>
+        {trace.reports.length === 0 ? (
+          <Text style={styles.emptyText}>Este lote aún no tiene reportes.</Text>
+        ) : (
+          trace.reports.map((report) => (
+            <View key={report.id} style={styles.traceEntry}>
+              <InfoRow label="Reporte" value={report.id} selectable mono />
+              <InfoRow label="Generado" value={formatDate(report.generatedAt)} />
+              <InfoRow label="Estado" value={report.supersededAt ? `SUPERSEDIDO / ${formatDate(report.supersededAt)}` : 'VIGENTE'} />
+              <InfoRow label="Hash del snapshot" value={report.hash} selectable mono />
+              <InfoRow label="Hash del PDF" value={report.pdfHash ?? 'No disponible'} selectable mono />
+              {report.blockchainAnchor ? (
+                <View style={styles.analysisEntry}>
+                  <Text style={styles.analysisTitle}>ANCLAJE / {report.blockchainAnchor.method}</Text>
+                  <InfoRow label="Hash de contenido" value={report.blockchainAnchor.contentHash} selectable mono />
+                  <InfoRow label="Anclado" value={formatDate(report.blockchainAnchor.anchoredAt)} />
+                  <InfoRow
+                    label={report.blockchainAnchor.method === 'POLYGON' ? 'Transacción' : 'Firma'}
+                    value={report.blockchainAnchor.method === 'POLYGON'
+                      ? report.blockchainAnchor.txHash ?? 'No disponible'
+                      : report.blockchainAnchor.signature ?? 'No disponible'}
+                    selectable
+                    mono
+                  />
+                  {report.blockchainAnchor.txUrl ? (
+                    <InfoRow label="Explorador" value={report.blockchainAnchor.txUrl} selectable />
+                  ) : null}
+                </View>
+              ) : (
+                <Text style={styles.emptyText}>Sin anclaje asociado.</Text>
+              )}
+            </View>
+          ))
+        )}
+      </Card>
+    </>
   );
 }
 
@@ -1786,28 +2544,152 @@ function getTrafficTone(status: string) {
   return colors.trafficUnknown;
 }
 
+function canRoleWrite(role: Role) {
+  return role === 'ADMIN' || role === 'SUPERVISOR';
+}
+
+function formatDate(value: string | null) {
+  if (!value) return 'No disponible';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('es-EC');
+}
+
+function formatNullableNumber(value: number | null) {
+  return value === null ? 'N/D' : String(value);
+}
+
+function formatPpm(value: number | null) {
+  return value === null ? 'N/D' : `${value} ppm`;
+}
+
+function formatBooleanResult(value: boolean | null, trueLabel: string, falseLabel: string) {
+  if (value === null) return 'N/D';
+  return value ? trueLabel : falseLabel;
+}
+
+function formatMetabisulfiteRange(inspection: TraceInspection) {
+  if (inspection.metabisulfiteEstimated === null) return 'No medido';
+  return `${inspection.metabisulfiteEstimated} ppm (${formatNullableNumber(inspection.metabisulfiteMin)}–${formatNullableNumber(inspection.metabisulfiteMax)} ppm)`;
+}
+
+function formatAccreditation(evidence: LaboratoryEvidence) {
+  const fields = [
+    evidence.accreditationBody,
+    evidence.accreditationNumber,
+    evidence.accreditationScope,
+  ].filter((value): value is string => Boolean(value));
+  return fields.length > 0 ? fields.join(' / ') : 'No declarada';
+}
+
+function formatAnalysisResult(analysis: LaboratoryAnalysis) {
+  if (analysis.numericResult !== null) {
+    const unit = analysis.concentrationUnit ? ` ${analysis.concentrationUnit}` : '';
+    const basis = analysis.concentrationBasis ? ` / ${analysis.concentrationBasis}` : '';
+    return `${analysis.numericResult}${unit}${basis}`;
+  }
+  if (analysis.booleanResult !== null) {
+    const target = analysis.targetGene ? ` / gen ${analysis.targetGene}` : '';
+    const cycle = analysis.cycleThreshold !== null ? ` / Ct ${analysis.cycleThreshold}` : '';
+    return `${analysis.booleanResult ? 'DETECTADO' : 'NO DETECTADO'}${target}${cycle}`;
+  }
+  return 'Sin resultado declarado';
+}
+
+function buildInspectionPayload(
+  form: typeof defaultInspectionForm,
+  clientRequestId: string,
+): InspectionPayload {
+  if (form.metabisulfiteMeasured === null || form.wssvAssessed === null) {
+    throw new Error('Declara explícitamente si hubo medición de metabisulfito y evaluación WSSV.');
+  }
+
+  const payload: InspectionPayload = { clientRequestId, source: 'MANUAL' };
+  if (form.metabisulfiteMeasured) {
+    const inputs = [
+      form.metabisulfiteEstimated,
+      form.metabisulfiteMin,
+      form.metabisulfiteMax,
+    ];
+    if (inputs.some((value) => value.trim() === '')) {
+      throw new Error('Completa la medición y el intervalo de metabisulfito.');
+    }
+    const [estimated, minimum, maximum] = inputs.map(Number);
+    if (![estimated, minimum, maximum].every(Number.isFinite)) {
+      throw new Error('Los valores de metabisulfito deben ser numéricos.');
+    }
+    if ([estimated, minimum, maximum].some((value) => value < 0)) {
+      throw new Error('Los valores de metabisulfito no pueden ser negativos.');
+    }
+    if (minimum > estimated || estimated > maximum) {
+      throw new Error('El intervalo debe cumplir mínimo ≤ estimado ≤ máximo.');
+    }
+    payload.metabisulfiteEstimated = estimated;
+    payload.metabisulfiteMin = minimum;
+    payload.metabisulfiteMax = maximum;
+  }
+
+  if (form.wssvAssessed) {
+    if (form.wssvDetected === null) {
+      throw new Error('Declara explícitamente el resultado de la evaluación visual WSSV.');
+    }
+    if (form.wssvConfidence.trim() === '' || form.wssvLesionCount.trim() === '') {
+      throw new Error('Completa la confianza y la cantidad de lesiones observadas.');
+    }
+    const confidence = Number(form.wssvConfidence);
+    const lesionCount = Number(form.wssvLesionCount);
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+      throw new Error('La confianza WSSV declarada debe estar entre 0 y 1.');
+    }
+    if (!Number.isInteger(lesionCount) || lesionCount < 0) {
+      throw new Error('La cantidad de lesiones debe ser un entero no negativo.');
+    }
+    payload.wssvDetected = form.wssvDetected;
+    payload.wssvConfidence = confidence;
+    payload.wssvLesionCount = lesionCount;
+  }
+
+  return payload;
+}
+
+function getQueueScope(user: User, apiOrigin: string): QueueScope {
+  return { apiOrigin, userId: user.id, companyId: user.companyId };
+}
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Error no reconocido durante la sincronización.';
+}
+
+class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
+
 async function apiRequest<T>(
   apiUrl: string,
   path: string,
   token: string | null,
   method = 'GET',
   body?: unknown,
+  expectedOrigin?: string,
   onSessionChange?: (session: AuthResponse | null) => void,
 ): Promise<T> {
+  assertApiOrigin(apiUrl, expectedOrigin);
+  const activeToken = token
+    ? (await getStoredAccessToken(apiUrl, expectedOrigin as string)) ?? token
+    : null;
   let response = await fetch(`${apiUrl}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  if (response.status === 401 && token) {
-    mobileRefreshPromise ??= refreshMobileSession(apiUrl);
-    const refreshed = await mobileRefreshPromise.finally(() => {
-      mobileRefreshPromise = null;
-    });
+  if (response.status === 401 && activeToken) {
+    const refreshed = await refreshMobileSessionOnce(apiUrl, expectedOrigin as string);
 
     if (refreshed) {
       onSessionChange?.(refreshed);
@@ -1830,41 +2712,56 @@ async function apiRequest<T>(
       | null;
 
     if (Array.isArray(errorPayload?.message)) {
-      throw new Error(errorPayload.message.join(' '));
+      throw new ApiRequestError(errorPayload.message.join(' '), response.status);
     }
 
-    throw new Error(errorPayload?.message ?? 'La solicitud no pudo completarse.');
+    throw new ApiRequestError(
+      errorPayload?.message ?? 'La solicitud no pudo completarse.',
+      response.status,
+    );
   }
 
   return (await response.json()) as T;
 }
 
-async function refreshMobileSession(apiUrl: string) {
-  const refreshToken = await SecureStore.getItemAsync(refreshTokenKey);
-  if (!refreshToken) {
-    await SecureStore.deleteItemAsync(accessTokenKey);
+function refreshMobileSessionOnce(apiUrl: string, expectedOrigin: string) {
+  const existing = mobileRefreshPromises.get(expectedOrigin);
+  if (existing) return existing;
+
+  const promise = refreshMobileSession(apiUrl, expectedOrigin).finally(() => {
+    if (mobileRefreshPromises.get(expectedOrigin) === promise) {
+      mobileRefreshPromises.delete(expectedOrigin);
+    }
+  });
+  mobileRefreshPromises.set(expectedOrigin, promise);
+  return promise;
+}
+
+async function refreshMobileSession(apiUrl: string, expectedOrigin: string) {
+  assertApiOrigin(apiUrl, expectedOrigin);
+  const storedSession = await readStoredSession();
+  if (
+    !storedSession ||
+    storedSession.apiOrigin !== expectedOrigin ||
+    storedSession.apiUrl !== apiUrl ||
+    !hasExactApiOrigin(storedSession.apiUrl, expectedOrigin)
+  ) {
     return null;
   }
 
-  const response = await fetch(`${apiUrl}/auth/refresh`, {
+  const response = await fetch(`${storedSession.apiUrl}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
+    body: JSON.stringify({ refreshToken: storedSession.refreshToken }),
   });
 
   if (!response.ok) {
-    await Promise.all([
-      SecureStore.deleteItemAsync(accessTokenKey),
-      SecureStore.deleteItemAsync(refreshTokenKey),
-    ]);
+    await clearStoredSession(expectedOrigin);
     return null;
   }
 
   const refreshed = (await response.json()) as AuthResponse;
-  await Promise.all([
-    SecureStore.setItemAsync(accessTokenKey, refreshed.accessToken),
-    SecureStore.setItemAsync(refreshTokenKey, refreshed.refreshToken),
-  ]);
+  await persistStoredSession(storedSession.apiUrl, expectedOrigin, refreshed);
   return refreshed;
 }
 
@@ -1873,8 +2770,10 @@ async function uploadPhoto(
   path: string,
   token: string,
   uri: string,
+  expectedOrigin: string,
   onSessionChange?: (session: AuthResponse | null) => void,
 ) {
+  assertApiOrigin(apiUrl, expectedOrigin);
   const send = (accessToken: string) => {
     const formData = new FormData();
     formData.append(
@@ -1892,13 +2791,10 @@ async function uploadPhoto(
     });
   };
 
-  const storedToken = await SecureStore.getItemAsync(accessTokenKey);
-  let response = await send(storedToken ?? token);
+  const activeToken = (await getStoredAccessToken(apiUrl, expectedOrigin)) ?? token;
+  let response = await send(activeToken);
   if (response.status === 401) {
-    mobileRefreshPromise ??= refreshMobileSession(apiUrl);
-    const refreshed = await mobileRefreshPromise.finally(() => {
-      mobileRefreshPromise = null;
-    });
+    const refreshed = await refreshMobileSessionOnce(apiUrl, expectedOrigin);
     onSessionChange?.(refreshed);
     if (refreshed) response = await send(refreshed.accessToken);
   }
@@ -1914,6 +2810,88 @@ async function uploadPhoto(
   }
 
   return (await response.json()) as { id: string };
+}
+
+function assertApiOrigin(apiUrl: string, expectedOrigin?: string) {
+  if (!expectedOrigin || !hasExactApiOrigin(apiUrl, expectedOrigin)) {
+    throw new Error('La solicitud fue bloqueada porque el origen del API no coincide con la sesión.');
+  }
+}
+
+async function getStoredAccessToken(apiUrl: string, expectedOrigin: string) {
+  const storedSession = await readStoredSession();
+  if (
+    storedSession?.apiOrigin !== expectedOrigin ||
+    storedSession.apiUrl !== apiUrl ||
+    !hasExactApiOrigin(storedSession.apiUrl, expectedOrigin)
+  ) {
+    return null;
+  }
+  return storedSession.accessToken;
+}
+
+async function persistStoredSession(
+  apiUrl: string,
+  apiOrigin: string,
+  session: AuthResponse,
+) {
+  assertApiOrigin(apiUrl, apiOrigin);
+  const storedSession: StoredSession = {
+    apiUrl,
+    apiOrigin,
+    accessToken: session.accessToken,
+    refreshToken: session.refreshToken,
+  };
+  await SecureStore.setItemAsync(sessionKey, JSON.stringify(storedSession));
+}
+
+async function readStoredSession(): Promise<StoredSession | null> {
+  const rawSession = await SecureStore.getItemAsync(sessionKey);
+  if (!rawSession) return null;
+
+  try {
+    const session = JSON.parse(rawSession) as Partial<StoredSession>;
+    if (
+      typeof session.apiUrl !== 'string' ||
+      typeof session.apiOrigin !== 'string' ||
+      typeof session.accessToken !== 'string' ||
+      typeof session.refreshToken !== 'string' ||
+      !hasExactApiOrigin(session.apiUrl, session.apiOrigin)
+    ) {
+      throw new Error('Sesión almacenada inválida.');
+    }
+    return session as StoredSession;
+  } catch {
+    await SecureStore.deleteItemAsync(sessionKey);
+    return null;
+  }
+}
+
+async function restoreStoredSession(configuration: typeof apiConfiguration) {
+  await Promise.all([
+    SecureStore.deleteItemAsync(legacyAccessTokenKey),
+    SecureStore.deleteItemAsync(legacyRefreshTokenKey),
+  ]);
+  if (!configuration.apiOrigin) return null;
+
+  const storedSession = await readStoredSession();
+  if (!storedSession) return null;
+  if (
+    storedSession.apiOrigin !== configuration.apiOrigin ||
+    storedSession.apiUrl !== configuration.apiUrl
+  ) {
+    await clearStoredSession(storedSession.apiOrigin);
+    return null;
+  }
+  return storedSession;
+}
+
+async function clearStoredSession(expectedOrigin?: string) {
+  if (expectedOrigin) {
+    const storedSession = await readStoredSession();
+    if (storedSession && storedSession.apiOrigin !== expectedOrigin) return;
+  }
+  await SecureStore.deleteItemAsync(sessionKey);
 }
 
 const styles = StyleSheet.create({
@@ -1993,6 +2971,21 @@ const styles = StyleSheet.create({
   adminNoticeTitle: { color: colors.saltMuted, fontSize: 10, fontWeight: '900', letterSpacing: 1.3 },
   fieldGroup: { gap: 6 },
   fieldLabel: { color: colors.saltMuted, fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  workerOptions: { gap: 7 },
+  workerOption: {
+    minHeight: 58,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 5,
+    backgroundColor: colors.harborDeep,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 2,
+  },
+  workerOptionActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
+  workerName: { color: colors.salt, fontSize: 14, lineHeight: 19, fontWeight: '700' },
+  workerEmail: { color: colors.kelp, fontSize: 12, lineHeight: 17 },
+  inlineNotice: { gap: 9, borderLeftWidth: 2, borderLeftColor: colors.coral, paddingLeft: 11 },
   input: {
     minHeight: 48,
     backgroundColor: colors.harborDeep,
@@ -2119,6 +3112,28 @@ const styles = StyleSheet.create({
   switchCopy: { flex: 1, minWidth: 0 },
   switchLabel: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '600' },
   switchDescription: { color: colors.kelp, fontSize: 12, lineHeight: 18, marginTop: 2 },
+  declarationField: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+    paddingVertical: 7,
+    gap: 5,
+  },
+  declarationOptions: { flexDirection: 'row', gap: 8, marginTop: 5 },
+  declarationOption: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  declarationOptionActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
+  declarationOptionDisabled: { opacity: 0.35 },
+  declarationOptionText: { color: colors.saltMuted, fontSize: 13, fontWeight: '700' },
+  declarationOptionTextActive: { color: colors.salt },
+  declarationRequired: { color: colors.coral, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
   evidenceNotice: {
     backgroundColor: colors.harborDeep,
     borderLeftWidth: 3,
@@ -2140,6 +3155,7 @@ const styles = StyleSheet.create({
   resultCopy: { flex: 1, minWidth: 0, gap: 3 },
   resultMarket: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
   resultReason: { color: colors.saltMuted, fontSize: 13, lineHeight: 19 },
+  traceMeta: { color: colors.kelp, fontSize: 11, lineHeight: 16 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 3, paddingHorizontal: 8, paddingVertical: 6 },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   resultStatus: { fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
@@ -2151,6 +3167,22 @@ const styles = StyleSheet.create({
   infoRow: { borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 10, gap: 5 },
   infoLabel: { color: colors.kelp, fontSize: 10, fontWeight: '800', letterSpacing: 1.1, textTransform: 'uppercase' },
   infoValue: { color: colors.salt, fontSize: 14, lineHeight: 21, flexWrap: 'wrap' },
+  traceEntry: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 5,
+    backgroundColor: colors.harborDeep,
+    padding: 12,
+    gap: 10,
+  },
+  analysisEntry: {
+    borderLeftWidth: 2,
+    borderLeftColor: colors.kelpDeep,
+    paddingLeft: 11,
+    gap: 9,
+  },
+  analysisTitle: { color: colors.coral, fontSize: 11, lineHeight: 16, fontWeight: '900', letterSpacing: 1 },
+  warningText: { color: colors.coral, fontSize: 13, lineHeight: 19 },
   monoText: { fontFamily: Platform.select({ ios: 'Courier', android: 'monospace', default: 'monospace' }), fontSize: 12 },
   qrFrame: { alignSelf: 'center', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.harborDeep, padding: 12 },
   qrImage: { width: 176, height: 176, backgroundColor: '#FFFFFF' },

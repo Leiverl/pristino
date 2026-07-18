@@ -18,6 +18,8 @@ export class AppService {
   }
 
   async getHealth() {
+    const maintenance = this.maintenance.getStatus();
+
     try {
       await this.prisma.$queryRaw`SELECT COUNT(*)::int FROM "AuthSession"`;
     } catch {
@@ -25,7 +27,16 @@ export class AppService {
         service: 'pristino-worker',
         status: 'degraded',
         database: 'disconnected',
-        maintenance: this.maintenance.getStatus(),
+        maintenance,
+      });
+    }
+
+    if (!maintenance.lastSucceededAt || maintenance.lastError) {
+      throw new ServiceUnavailableException({
+        service: 'pristino-worker',
+        status: 'degraded',
+        database: 'connected',
+        maintenance,
       });
     }
 
@@ -33,7 +44,7 @@ export class AppService {
       service: 'pristino-worker',
       status: 'healthy',
       database: 'connected',
-      maintenance: this.maintenance.getStatus(),
+      maintenance,
     };
   }
 }

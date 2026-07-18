@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -24,8 +25,10 @@ export class TraceabilityService {
 
     this.assertCanAccessCompany(lot.companyId, requestUser);
 
+    const healthRecord = this.validateHealthRecord(dto);
+
     const worker = await this.prisma.user.findUnique({
-      where: { id: dto.workerId },
+      where: { id: healthRecord.workerId },
     });
     if (!worker) {
       throw new NotFoundException('Worker not found.');
@@ -39,12 +42,12 @@ export class TraceabilityService {
       const record = await tx.workerHealthRecord.create({
         data: {
           lotId,
-          workerId: dto.workerId,
+          workerId: healthRecord.workerId,
           temperature: dto.temperature,
           hasSymptoms: dto.hasSymptoms,
-          symptoms: dto.symptoms,
+          symptoms: healthRecord.symptoms,
           hasHandWounds: dto.hasHandWounds,
-          handWoundsDesc: dto.handWoundsDesc,
+          handWoundsDesc: healthRecord.handWoundsDesc,
           isFitForWork: dto.isFitForWork,
           recordedById: requestUser.sub,
         },
@@ -81,6 +84,15 @@ export class TraceabilityService {
         photos: true,
         inspections: {
           orderBy: { createdAt: 'desc' },
+          include: {
+            laboratoryEvidence: {
+              include: {
+                analyses: {
+                  orderBy: [{ analyte: 'asc' }, { analyzedAt: 'asc' }],
+                },
+              },
+            },
+          },
         },
         lotMarketStatuses: {
           orderBy: { market: 'asc' },
@@ -119,6 +131,33 @@ export class TraceabilityService {
 
     this.assertCanAccessCompany(lot.companyId, requestUser);
     return lot;
+  }
+
+  private validateHealthRecord(dto: CreateWorkerHealthRecordDto) {
+    const workerId = dto.workerId.trim();
+    const symptoms = dto.symptoms?.trim();
+    const handWoundsDesc = dto.handWoundsDesc?.trim();
+
+    if (!workerId) {
+      throw new BadRequestException('Worker id is required.');
+    }
+    if (dto.hasSymptoms && !symptoms) {
+      throw new BadRequestException(
+        'Symptoms description is required when symptoms are present.',
+      );
+    }
+    if (dto.hasHandWounds && !handWoundsDesc) {
+      throw new BadRequestException(
+        'Hand wounds description is required when hand wounds are present.',
+      );
+    }
+    if (dto.isFitForWork && (dto.hasSymptoms || dto.hasHandWounds)) {
+      throw new BadRequestException(
+        'A worker with symptoms or hand wounds cannot be fit for work.',
+      );
+    }
+
+    return { workerId, symptoms, handWoundsDesc };
   }
 
   private assertCanAccessCompany(

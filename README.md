@@ -14,12 +14,13 @@ Control pre-exportacion y trazabilidad sanitaria para lotes de camaron.
 ## Desarrollo
 
 ```bash
-npm install
+npm ci
 npm run prisma:generate
-npm run dev:api
-npm run dev:dashboard
-npm run dev:mobile
+npm run dev
 ```
+
+Dashboard y mobile exigen una URL explicita mediante `NEXT_PUBLIC_API_URL` y
+`EXPO_PUBLIC_API_URL`; no usan produccion como fallback.
 
 ## Calidad
 
@@ -36,7 +37,7 @@ La base esta alojada en Supabase y el API esta preparado para Railway. Ver `DEPL
 
 API desplegada: `https://pristino-production.up.railway.app`
 
-Swagger: `https://pristino-production.up.railway.app/docs`
+Swagger queda desactivado por defecto en produccion.
 
 El dashboard está preparado para Vercel. Ver `DEPLOY_VERCEL.md`.
 
@@ -44,6 +45,14 @@ Dashboard desplegado: `https://pristino-dashboard.vercel.app`
 
 El avance y los insumos externos pendientes estan documentados en `ESTADO_IMPLEMENTACION.md`.
 
+La aplicacion esta preparada para un piloto controlado de trazabilidad. La
+puesta en uso de esta revision requiere versionar el release, aplicar su nueva
+migracion, desplegar los tres servicios y ejecutar el smoke autorizado primero
+en staging. Hasta aprobar reglas regulatorias y laboratorios, el sistema no
+emite GREEN confiable.
+
 ## Limitacion Cientifica
 
-El cribado visual de metabisulfito no sustituye analisis quimico. Los scripts ML incluidos requieren datasets etiquetados y validacion antes de habilitar inferencia automatica.
+El cribado visual de metabisulfito no sustituye analisis quimico. ML queda
+aplazado y desactivado; los scripts incluidos son experimentales y requieren
+datasets etiquetados y validacion independiente antes de habilitar inferencia.

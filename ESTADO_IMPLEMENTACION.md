@@ -2,6 +2,13 @@
 
 Actualizado: julio de 2026.
 
+## Alcance Actual
+
+El codigo esta preparado para un piloto controlado de trazabilidad, captura,
+evidencia, reportes y consulta publica. No constituye todavia una autorizacion
+de exportacion ni una validacion cientifica. Las reglas regulatorias permanecen
+`UNAPPROVED`, por lo que no pueden producir GREEN confiable.
+
 ## Completado
 
 - Monorepo npm + Turborepo.
@@ -9,19 +16,24 @@ Actualizado: julio de 2026.
 - JWT de acceso, refresh rotativo, principal canonico contra base de datos y roles.
 - Empresas, usuarios, lotes, fotos, inspecciones y reglas de mercado.
 - Semaforo conservador con precedencia de laboratorio y procedencia de evidencia.
-- Reglas sin fuente/version regulatoria verificada quedan en amarillo.
-- Confirmacion de laboratorio y webhook HMAC con timestamp, nonce e idempotencia.
-- Procedencia firmada de laboratorio separada de entradas manuales no verificadas.
+- Reglas sin aprobacion controlada quedan en amarillo; los cambios invalidan
+  automaticamente una aprobacion previa.
+- Expediente analitico estructurado e inmutable enlazado al webhook HMAC, con
+  certificado, muestra, metodo, limites, incertidumbre y resultados.
+- Procedencia firmada separada de entradas manuales no verificadas; los
+  resultados historicos sin expediente se degradan y no se tratan como firmados.
 - PDF, QR, snapshot inmutable, hash del PDF y visor publico.
 - Disclaimer cientifico versionado en snapshot, PDF y visor ES/EN/JA/ZH.
 - Trazabilidad sanitaria privada y resumen publico anonimizado.
 - PoESig Ed25519 verificable con clave publica y anclaje Polygon configurable.
 - Supabase PostgreSQL con esquema y reglas iniciales.
 - Supabase Storage privado con URLs firmadas y verificacion de configuracion.
-- Dashboard administrativo.
-- Mobile Expo con camara, subida multipart y cola SQLite offline.
+- Dashboard administrativo con detalle historico de lote, evidencia, sanidad,
+  reportes y anclajes.
+- Mobile Expo con camara, expediente de lectura y cola SQLite durable, aislada
+  por usuario, empresa y origen del API.
 - Worker de mantenimiento desplegado con readiness y limpieza observable.
-- Pipeline reproducible para WSSV y metabisulfito.
+- Infraestructura experimental ML conservada, desactivada y fuera del piloto.
 - CI en GitHub Actions.
 - Configuracion Railway.
 
@@ -29,13 +41,22 @@ Actualizado: julio de 2026.
 
 ### Modelos ML
 
-No se puede declarar deteccion real sin datasets validados.
+ML queda aplazado. No se puede declarar deteccion real sin datasets validados.
 
 - WSSV: fotos anotadas con bounding boxes y diagnostico de referencia.
 - Metabisulfito: fotos con ppm confirmados por laboratorio.
 - Validacion independiente antes de habilitar inferencia automatica.
 
 La app mantiene entrada manual y marca los modelos como no validados.
+
+### Reglas Y Laboratorio
+
+- Las reglas de mercado necesitan fuente oficial, version, vigencia y una
+  aprobacion controlada fuera de los DTO administrativos normales.
+- La integracion final necesita un laboratorio acreditado, credenciales
+  propias, alcance contractual y validacion de certificados/muestras.
+- Hasta completar ambos puntos, el piloto conserva decisiones amarillas o rojas
+  y no presenta GREEN como liberacion exportadora.
 
 ### Supabase Storage
 
@@ -67,16 +88,21 @@ esquema temporal aislado y confirmo cero diferencias con Prisma.
 Los reportes anteriores sin `snapshot` y `pdfHash` quedan marcados como legado
 no verificable; no se reconstruyen con datos vivos.
 
+La revision actual agrega
+`20260718000000_structured_laboratory_evidence`. Debe probarse primero sobre un
+proyecto Supabase de staging aprobado y despues aplicarse mediante
+`npm run prisma:migrate:deploy`. La migracion degrada confirmaciones historicas
+sin expediente estructurado para impedir que conserven confianza firmada.
+
 ### Railway
 
 El API esta publicado en `https://pristino-production.up.railway.app`, el
 dashboard en `https://pristino-dashboard.vercel.app` y el worker en
 `https://pristino-worker-production.up.railway.app`.
 
-El smoke E2E de produccion valida Storage privado, procedencia, idempotencia,
-webhook firmado, ausencia de verde con reglas no verificadas, snapshots,
-hashes PDF, PoESig y visor publico. La limpieza posterior deja cero entidades
-de prueba.
+El smoke E2E exige `SMOKE_API_BASE_URL` y confirmacion explicitas. Debe
+ejecutarse primero en staging. Todavia no se ejecuto contra produccion para esta
+revision porque crea filas y objetos reales y requiere autorizacion expresa.
 
 ### Polygon
 

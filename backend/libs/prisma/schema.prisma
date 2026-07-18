@@ -156,15 +156,107 @@ model Inspection {
   createdAt                 DateTime         @default(now())
   updatedAt                 DateTime         @updatedAt
 
-  lot               Lot               @relation(fields: [lotId], references: [id])
-  photo             Photo             @relation(fields: [photoId], references: [id])
-  conductedBy       User              @relation("InspectionConductedBy", fields: [conductedById], references: [id])
-  lotMarketStatuses LotMarketStatus[]
+  lot                Lot                 @relation(fields: [lotId], references: [id])
+  photo              Photo               @relation(fields: [photoId], references: [id])
+  conductedBy        User                @relation("InspectionConductedBy", fields: [conductedById], references: [id])
+  lotMarketStatuses  LotMarketStatus[]
+  laboratoryEvidence LaboratoryEvidence?
 
   @@index([lotId])
   @@index([photoId])
   @@index([conductedById])
   @@index([labWebhookEventId])
+}
+
+enum LaboratoryAnalyte {
+  METABISULFITE
+  WSSV
+}
+
+enum LaboratorySamplePart {
+  EDIBLE_MUSCLE
+  TAIL
+  HEAD
+  CARAPACE
+  WHOLE_SHRIMP
+  GILL
+  PLEOPOD
+  MULTIPLE
+  OTHER
+}
+
+enum LaboratoryMethodType {
+  PCR
+  QPCR
+  HPLC
+  SPECTROPHOTOMETRY
+  TITRATION
+  IODOMETRY
+  OTHER
+}
+
+enum LaboratoryConcentrationUnit {
+  MG_KG
+}
+
+enum LaboratoryConcentrationBasis {
+  AS_RECEIVED
+  EDIBLE_PORTION
+  WHOLE_PRODUCT
+  DRY_WEIGHT
+  OTHER
+}
+
+model LaboratoryEvidence {
+  id                    String   @id @default(cuid())
+  inspectionId          String   @unique
+  webhookEventId        String   @unique
+  laboratoryName        String
+  laboratoryCountryCode String
+  accreditationBody     String?
+  accreditationNumber   String?
+  accreditationScope    String?
+  certificateRef        String
+  certificateSha256     String
+  certificateIssuedAt   DateTime
+  createdAt             DateTime @default(now())
+
+  inspection   Inspection           @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  webhookEvent WebhookEvent         @relation(fields: [webhookEventId], references: [id], onDelete: Restrict)
+  analyses     LaboratoryAnalysis[]
+
+  @@index([certificateRef])
+}
+
+model LaboratoryAnalysis {
+  id                    String                        @id @default(cuid())
+  evidenceId            String
+  analyte               LaboratoryAnalyte
+  sampleId              String
+  samplePart            LaboratorySamplePart
+  samplePartDetail      String?
+  sampleCollectedAt     DateTime
+  sampleReceivedAt      DateTime?
+  analyzedAt            DateTime
+  methodType            LaboratoryMethodType
+  methodCode            String
+  methodName            String
+  methodVersion         String?
+  numericResult         Float?
+  booleanResult         Boolean?
+  concentrationUnit     LaboratoryConcentrationUnit?
+  concentrationBasis    LaboratoryConcentrationBasis?
+  limitOfDetection      Float?
+  limitOfQuantification Float?
+  uncertainty           Float?
+  targetGene            String?
+  cycleThreshold        Float?
+  createdAt             DateTime                      @default(now())
+
+  evidence LaboratoryEvidence @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+
+  @@unique([evidenceId, analyte])
+  @@index([sampleId])
 }
 
 enum Market {
@@ -174,21 +266,27 @@ enum Market {
   JAPAN
 }
 
+enum RegulatoryApprovalStatus {
+  UNAPPROVED
+  APPROVED
+}
+
 model MarketRule {
-  id                  String    @id @default(cuid())
-  market              Market    @unique
+  id                  String                   @id @default(cuid())
+  market              Market                   @unique
   name                String
   maxMetabisulfitePpm Float?
-  wssvRequired        Boolean   @default(true)
+  wssvRequired        Boolean                  @default(true)
   wssvTolerance       String?
   notes               String?
-  regulatoryVersion   String    @default("UNVERIFIED_DEFAULT")
+  regulatoryVersion   String                   @default("UNVERIFIED_DEFAULT")
   sourceUrl           String?
   effectiveAt         DateTime?
-  isActive            Boolean   @default(true)
+  approvalStatus      RegulatoryApprovalStatus @default(UNAPPROVED)
+  isActive            Boolean                  @default(true)
   updatedBy           String?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 }
 
 enum TrafficLight {
@@ -244,6 +342,8 @@ model WebhookEvent {
   payload     Json
   receivedAt  DateTime  @default(now())
   processedAt DateTime?
+
+  laboratoryEvidence LaboratoryEvidence?
 
   @@index([receivedAt])
 }

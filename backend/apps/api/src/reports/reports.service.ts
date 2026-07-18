@@ -15,7 +15,7 @@ import { SemaphoreService } from '../semaphore/semaphore.service';
 import { StorageService } from '../storage/storage.service';
 
 type ReportSnapshot = {
-  version: 3;
+  version: 3 | 4;
   generatedAt: string;
   disclaimer: {
     version: 'PRISTINO-SCI-1';
@@ -55,6 +55,38 @@ type ReportSnapshot = {
     effectiveWssvSource: 'LABORATORY' | 'SCREENING';
     effectiveMetabisulfite: number | null;
     effectiveMetabisulfiteSource: 'LABORATORY' | 'SCREENING';
+    laboratoryEvidence?: {
+      laboratoryName: string;
+      laboratoryCountryCode: string;
+      accreditationBody: string | null;
+      accreditationNumber: string | null;
+      accreditationScope: string | null;
+      certificateRef: string;
+      certificateSha256: string;
+      certificateIssuedAt: string;
+      analyses: Array<{
+        analyte: string;
+        sampleId: string;
+        samplePart: string;
+        samplePartDetail: string | null;
+        sampleCollectedAt: string;
+        sampleReceivedAt: string | null;
+        analyzedAt: string;
+        methodType: string;
+        methodCode: string;
+        methodName: string;
+        methodVersion: string | null;
+        numericResult: number | null;
+        booleanResult: boolean | null;
+        concentrationUnit: string | null;
+        concentrationBasis: string | null;
+        limitOfDetection: number | null;
+        limitOfQuantification: number | null;
+        uncertainty: number | null;
+        targetGene: string | null;
+        cycleThreshold: number | null;
+      }>;
+    } | null;
   };
   markets: Array<{
     market: string;
@@ -121,6 +153,11 @@ export class ReportsService {
           inspections: {
             orderBy: [{ conductedAt: 'desc' }, { createdAt: 'desc' }],
             take: 1,
+            include: {
+              laboratoryEvidence: {
+                include: { analyses: { orderBy: { analyte: 'asc' } } },
+              },
+            },
           },
           lotMarketStatuses: { orderBy: { market: 'asc' } },
           workerHealthRecords: { orderBy: { recordedAt: 'asc' } },
@@ -143,7 +180,7 @@ export class ReportsService {
       inspection.labMetabisulfite !== null;
     const generatedAt = new Date();
     const snapshot: ReportSnapshot = {
-      version: 3,
+      version: 4,
       generatedAt: generatedAt.toISOString(),
       disclaimer: SCIENTIFIC_DISCLAIMER,
       lot: {
@@ -187,6 +224,49 @@ export class ReportsService {
         effectiveMetabisulfiteSource: hasLabMetabisulfite
           ? 'LABORATORY'
           : 'SCREENING',
+        laboratoryEvidence: inspection.laboratoryEvidence
+          ? {
+              laboratoryName: inspection.laboratoryEvidence.laboratoryName,
+              laboratoryCountryCode:
+                inspection.laboratoryEvidence.laboratoryCountryCode,
+              accreditationBody:
+                inspection.laboratoryEvidence.accreditationBody,
+              accreditationNumber:
+                inspection.laboratoryEvidence.accreditationNumber,
+              accreditationScope:
+                inspection.laboratoryEvidence.accreditationScope,
+              certificateRef: inspection.laboratoryEvidence.certificateRef,
+              certificateSha256:
+                inspection.laboratoryEvidence.certificateSha256,
+              certificateIssuedAt:
+                inspection.laboratoryEvidence.certificateIssuedAt.toISOString(),
+              analyses: inspection.laboratoryEvidence.analyses.map(
+                (analysis) => ({
+                  analyte: analysis.analyte,
+                  sampleId: analysis.sampleId,
+                  samplePart: analysis.samplePart,
+                  samplePartDetail: analysis.samplePartDetail,
+                  sampleCollectedAt: analysis.sampleCollectedAt.toISOString(),
+                  sampleReceivedAt:
+                    analysis.sampleReceivedAt?.toISOString() ?? null,
+                  analyzedAt: analysis.analyzedAt.toISOString(),
+                  methodType: analysis.methodType,
+                  methodCode: analysis.methodCode,
+                  methodName: analysis.methodName,
+                  methodVersion: analysis.methodVersion,
+                  numericResult: analysis.numericResult,
+                  booleanResult: analysis.booleanResult,
+                  concentrationUnit: analysis.concentrationUnit,
+                  concentrationBasis: analysis.concentrationBasis,
+                  limitOfDetection: analysis.limitOfDetection,
+                  limitOfQuantification: analysis.limitOfQuantification,
+                  uncertainty: analysis.uncertainty,
+                  targetGene: analysis.targetGene,
+                  cycleThreshold: analysis.cycleThreshold,
+                }),
+              ),
+            }
+          : null,
       },
       markets: lot.lotMarketStatuses.map((status) => {
         const rule = rules.find(
@@ -359,6 +439,8 @@ export class ReportsService {
             labResultSource: snapshot.inspection.labResultSource,
             labWssvResult: snapshot.inspection.labWssvResult,
             labMetabisulfite: snapshot.inspection.labMetabisulfite,
+            labReportRef: snapshot.inspection.labReportRef,
+            laboratoryEvidence: snapshot.inspection.laboratoryEvidence ?? null,
             effectiveWssv: snapshot.inspection.effectiveWssv,
             effectiveWssvSource: snapshot.inspection.effectiveWssvSource,
             effectiveMetabisulfite: snapshot.inspection.effectiveMetabisulfite,
@@ -457,6 +539,19 @@ export class ReportsService {
       document.text(
         `Laboratorio confirmado: ${payload.inspection.labConfirmed ? 'Si' : 'No'}`,
       );
+      const evidence = payload.inspection.laboratoryEvidence;
+      if (evidence) {
+        document.text(
+          `Laboratorio: ${evidence.laboratoryName} (${evidence.laboratoryCountryCode})`,
+        );
+        document.text(`Certificado: ${evidence.certificateRef}`);
+        document.text(`Hash del certificado: ${evidence.certificateSha256}`);
+        for (const analysis of evidence.analyses) {
+          document.text(
+            `${analysis.analyte}: resultado ${formatAnalysisResult(analysis)}, muestra ${analysis.sampleId}, parte ${analysis.samplePart}, metodo ${analysis.methodCode} - ${analysis.methodName}`,
+          );
+        }
+      }
       document.moveDown();
       document.fontSize(10).fillColor('#92400e').text(payload.disclaimer.es);
       document.moveDown();
@@ -509,6 +604,17 @@ function integrityHash(snapshotHash: string, pdfHash: string) {
 function formatBoolean(value: boolean | null) {
   if (value === null) return 'N/A';
   return value ? 'Detectado' : 'No detectado';
+}
+
+function formatAnalysisResult(
+  analysis: NonNullable<
+    ReportSnapshot['inspection']['laboratoryEvidence']
+  >['analyses'][number],
+) {
+  if (analysis.numericResult !== null) {
+    return `${analysis.numericResult} ${analysis.concentrationUnit ?? ''}`.trim();
+  }
+  return formatBoolean(analysis.booleanResult);
 }
 
 function signedDataMatches(signedData: string, expectedHash: string) {

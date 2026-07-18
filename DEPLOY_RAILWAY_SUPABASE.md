@@ -21,13 +21,13 @@ Este repo ya incluye `railway.json` en la raiz para desplegar el API desde el mo
 Build command:
 
 ```bash
-npm install && npm run prisma:generate && npm run build --workspace @pristino/api
+npm run prisma:generate && npm run build --workspace @pristino/api
 ```
 
 Start command:
 
 ```bash
-npm run start:prod --workspace @pristino/api
+NODE_ENV=production npm run start:prod --workspace @pristino/api
 ```
 
 Healthcheck:
@@ -43,6 +43,8 @@ Configurar al menos:
 ```env
 DATABASE_URL=
 DIRECT_URL=
+NODE_ENV=production
+NIXPACKS_NODE_VERSION=24
 JWT_SECRET=
 JWT_REFRESH_SECRET=
 BOOTSTRAP_SECRET=
@@ -55,7 +57,7 @@ POESIG_PUBLIC_KEY_BASE64=
 SUPABASE_URL=https://tu-proyecto.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=
 SUPABASE_STORAGE_BUCKET=pristino-files
-SWAGGER_ENABLED=true
+SWAGGER_ENABLED=false
 PORT=3001
 API_PORT=3001
 ```
@@ -70,7 +72,7 @@ publico el bucket en tiempo de ejecucion.
 Antes de abrir produccion:
 
 ```bash
-npm install
+npm ci
 npm run prisma:generate
 npm run prisma:migrate:deploy
 ```
@@ -131,3 +133,6 @@ Para desplegar el worker en Railway, configurar el config path:
 El worker productivo usa una sola replica y requiere `DATABASE_URL`,
 `DIRECT_URL` y `NIXPACKS_NODE_VERSION=24`. Su readiness comprueba la tabla
 `AuthSession` y expone el estado de la ultima limpieza.
+
+La raiz fija Node 24 mediante `engines.node` y npm 11.12.1 mediante
+`packageManager`; Nixpacks usa esas declaraciones durante la instalacion.

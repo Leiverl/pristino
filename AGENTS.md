@@ -59,7 +59,7 @@
 
 ## Operaciones Peligrosas
 
-- `npm run smoke:production` apunta por defecto al API Railway en vivo y crea directamente filas y objetos Supabase antes de una limpieza de mejor esfuerzo. Ejecutalo solo con autorizacion explicita, un par base/API coincidente y verificado, y todos los secretos requeridos; una limpieza fallida puede dejar residuos productivos.
+- `npm run smoke:production` exige `SMOKE_API_BASE_URL` explicita y la confirmacion exacta indicada por el script antes de crear filas y objetos Supabase. Ejecutalo solo con autorizacion explicita, un par base/API coincidente y verificado, y todos los secretos requeridos; una limpieza fallida puede dejar residuos productivos.
 - El arranque del worker modifica datos y falla si la limpieza inicial de sesiones falla. Manten una replica en produccion salvo que se redisee deliberadamente la concurrencia de limpieza.
 - `/health` del API y worker consulta `AuthSession`; permanecera degradado hasta que las migraciones creen esa tabla.
 - El registro del primer admin requiere `x-bootstrap-secret`; las interfaces de registro del dashboard y mobile no envian ese header. Elimina `BOOTSTRAP_SECRET` despues del bootstrap, como esta documentado.

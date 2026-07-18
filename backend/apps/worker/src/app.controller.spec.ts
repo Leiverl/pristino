@@ -20,8 +20,8 @@ describe('AppController', () => {
           provide: MaintenanceService,
           useValue: {
             getStatus: jest.fn().mockReturnValue({
-              lastStartedAt: null,
-              lastSucceededAt: null,
+              lastStartedAt: new Date('2026-07-18T10:00:00.000Z'),
+              lastSucceededAt: new Date('2026-07-18T10:00:01.000Z'),
               lastDeletedCount: 0,
               lastError: null,
             }),

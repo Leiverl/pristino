@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { LaboratoryMethodType, LaboratorySamplePart } from '@prisma/client';
 import { createHmac } from 'crypto';
 import { WebhooksController } from './webhooks.controller';
 import type { WebhooksService } from './webhooks.service';
@@ -13,7 +14,40 @@ describe('WebhooksController', () => {
     service as unknown as WebhooksService,
     { get: jest.fn().mockReturnValue(secret) } as unknown as ConfigService,
   );
-  const dto = { inspectionId: 'inspection-1', labWssvResult: false };
+  const dto = {
+    inspectionId: 'inspection-1',
+    laboratory: {
+      name: 'Laboratorio de ensayo',
+      countryCode: 'EC',
+      accreditation: {
+        body: 'SAE',
+        number: 'SAE-LEN-001',
+        scope: 'Diagnostico molecular de crustaceos',
+      },
+    },
+    certificate: {
+      reference: 'CERT-001',
+      sha256: 'b'.repeat(64),
+      issuedAt: '2026-07-17T12:00:00.000Z',
+    },
+    wssv: {
+      detected: false,
+      sample: {
+        id: 'SAMPLE-001',
+        part: LaboratorySamplePart.PLEOPOD,
+        collectedAt: '2026-07-17T08:00:00.000Z',
+        receivedAt: '2026-07-17T09:00:00.000Z',
+      },
+      method: {
+        type: LaboratoryMethodType.QPCR,
+        code: 'OIE-WSSV-QPCR',
+        name: 'WSSV real-time PCR',
+        version: '2025',
+      },
+      analyzedAt: '2026-07-17T11:00:00.000Z',
+      targetGene: 'VP28',
+    },
+  };
   const rawBody = Buffer.from(JSON.stringify(dto));
   const nonce = '86c0f79e-6daa-4e61-a6b5-34de65fbbb96';
 

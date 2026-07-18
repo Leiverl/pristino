@@ -6,17 +6,25 @@ import {
 import {
   Prisma,
   LabResultSource,
+  LaboratoryAnalyte,
+  LaboratoryConcentrationBasis,
+  RegulatoryApprovalStatus,
   ResultSource,
   Role,
   TrafficLight,
-  type Inspection,
   type MarketRule,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 
 type MarketStatusInput = {
-  inspection: Inspection;
+  inspection: Prisma.InspectionGetPayload<{
+    include: {
+      laboratoryEvidence: {
+        include: { analyses: true; webhookEvent: true };
+      };
+    };
+  }>;
   rules: MarketRule[];
 };
 
@@ -44,6 +52,11 @@ export class SemaphoreService {
 
     const inspection = await tx.inspection.findFirst({
       where: { lotId: requestedInspection.lotId },
+      include: {
+        laboratoryEvidence: {
+          include: { analyses: true, webhookEvent: true },
+        },
+      },
       orderBy: [{ conductedAt: 'desc' }, { createdAt: 'desc' }],
     });
 
@@ -120,19 +133,42 @@ export class SemaphoreService {
   }
 
   calculateStatuses({ inspection, rules }: MarketStatusInput) {
+    const evidence = inspection.laboratoryEvidence;
+    const signedEvidenceIsBound =
+      inspection.labConfirmed === true &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
+      inspection.labWebhookEventId !== null &&
+      evidence !== null &&
+      evidence.webhookEventId === inspection.labWebhookEventId &&
+      evidence.certificateRef === inspection.labReportRef &&
+      evidence.webhookEvent.eventType === 'lab.result' &&
+      evidence.webhookEvent.processedAt !== null;
+    const wssvAnalysis = signedEvidenceIsBound
+      ? evidence.analyses.find(
+          (analysis) => analysis.analyte === LaboratoryAnalyte.WSSV,
+        )
+      : undefined;
+    const metabisulfiteAnalysis = signedEvidenceIsBound
+      ? evidence.analyses.find(
+          (analysis) =>
+            analysis.analyte === LaboratoryAnalyte.METABISULFITE &&
+            analysis.concentrationBasis ===
+              LaboratoryConcentrationBasis.EDIBLE_PORTION,
+        )
+      : undefined;
     const hasLabWssv =
-      inspection.labConfirmed === true &&
-      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
-      inspection.labWssvResult !== null;
+      wssvAnalysis?.booleanResult !== null &&
+      wssvAnalysis?.booleanResult !== undefined &&
+      inspection.labWssvResult === wssvAnalysis.booleanResult;
     const hasLabMetabisulfite =
-      inspection.labConfirmed === true &&
-      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
-      inspection.labMetabisulfite !== null;
+      metabisulfiteAnalysis?.numericResult !== null &&
+      metabisulfiteAnalysis?.numericResult !== undefined &&
+      inspection.labMetabisulfite === metabisulfiteAnalysis.numericResult;
     const effectiveWssv = hasLabWssv
-      ? inspection.labWssvResult
+      ? wssvAnalysis.booleanResult
       : inspection.wssvDetected;
     const effectiveMetabisulfite = hasLabMetabisulfite
-      ? inspection.labMetabisulfite
+      ? metabisulfiteAnalysis.numericResult
       : (inspection.metabisulfiteMax ?? inspection.metabisulfiteEstimated);
     const screeningIsValidated =
       inspection.source === ResultSource.MODEL_VALIDATED;
@@ -164,6 +200,7 @@ export class SemaphoreService {
       }
 
       if (
+        rule.approvalStatus !== RegulatoryApprovalStatus.APPROVED ||
         rule.regulatoryVersion === 'UNVERIFIED_DEFAULT' ||
         !rule.sourceUrl ||
         !rule.effectiveAt

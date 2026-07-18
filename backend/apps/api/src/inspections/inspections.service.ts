@@ -19,6 +19,13 @@ import { CreateInspectionDto } from './dto/create-inspection.dto';
 import { ListInspectionsQueryDto } from './dto/list-inspections-query.dto';
 import { UpdateLabConfirmationDto } from './dto/update-lab-confirmation.dto';
 
+type LaboratoryResultUpdate = {
+  labConfirmed?: boolean;
+  labMetabisulfite?: number | null;
+  labWssvResult?: boolean | null;
+  labReportRef?: string | null;
+};
+
 @Injectable()
 export class InspectionsService {
   constructor(
@@ -36,7 +43,7 @@ export class InspectionsService {
         requestUser,
       );
       if (existing) {
-        return existing;
+        return this.recalculateIdempotentInspection(existing);
       }
     }
 
@@ -98,7 +105,7 @@ export class InspectionsService {
           requestUser,
         );
         if (existing) {
-          return existing;
+          return this.recalculateIdempotentInspection(existing);
         }
       }
       throw error;
@@ -137,6 +144,9 @@ export class InspectionsService {
           },
         },
         photo: true,
+        laboratoryEvidence: {
+          include: { analyses: { orderBy: { analyte: 'asc' } } },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -148,6 +158,9 @@ export class InspectionsService {
       include: {
         photo: true,
         lot: true,
+        laboratoryEvidence: {
+          include: { analyses: { orderBy: { analyte: 'asc' } } },
+        },
       },
     });
 
@@ -171,6 +184,9 @@ export class InspectionsService {
       where: { lotId },
       include: {
         photo: true,
+        laboratoryEvidence: {
+          include: { analyses: { orderBy: { analyte: 'asc' } } },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -210,21 +226,32 @@ export class InspectionsService {
 
   async applyLabResultInTransaction(
     id: string,
-    dto: UpdateLabConfirmationDto,
+    dto: LaboratoryResultUpdate,
     tx: Prisma.TransactionClient,
     context: {
       source: LabResultSource;
       preventOverwrite?: boolean;
+      deferSemaphoreRecalculation?: boolean;
       webhookEventId?: string;
       verifiedById?: string;
     },
   ) {
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "Inspection"
+      WHERE "id" = ${id}
+      FOR UPDATE
+    `;
     const inspection = await tx.inspection.findUnique({ where: { id } });
     if (!inspection) {
       throw new NotFoundException('Inspection not found.');
     }
 
-    if (context.preventOverwrite && inspection.labConfirmed) {
+    if (
+      context.preventOverwrite &&
+      inspection.labConfirmed &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK
+    ) {
       throw new ConflictException(
         'This inspection already has a confirmed laboratory result.',
       );
@@ -242,8 +269,19 @@ export class InspectionsService {
     const labConfirmed = dto.labConfirmed ?? true;
     if (
       labConfirmed &&
-      dto.labMetabisulfite === undefined &&
-      dto.labWssvResult === undefined &&
+      ((context.source === LabResultSource.SIGNED_WEBHOOK &&
+        !context.webhookEventId) ||
+        (context.source === LabResultSource.UNVERIFIED_MANUAL &&
+          !context.verifiedById))
+    ) {
+      throw new BadRequestException(
+        'Confirmed laboratory results require server-controlled provenance.',
+      );
+    }
+    if (
+      labConfirmed &&
+      dto.labMetabisulfite == null &&
+      dto.labWssvResult == null &&
       !dto.labReportRef
     ) {
       throw new BadRequestException(
@@ -260,8 +298,14 @@ export class InspectionsService {
         labReportRef: dto.labReportRef,
         labConfirmedAt: labConfirmed ? new Date() : null,
         labResultSource: labConfirmed ? context.source : null,
-        labWebhookEventId: labConfirmed ? context.webhookEventId : null,
-        labVerifiedById: labConfirmed ? context.verifiedById : null,
+        labWebhookEventId:
+          labConfirmed && context.source === LabResultSource.SIGNED_WEBHOOK
+            ? context.webhookEventId
+            : null,
+        labVerifiedById:
+          labConfirmed && context.source === LabResultSource.UNVERIFIED_MANUAL
+            ? context.verifiedById
+            : null,
       },
     });
     await tx.report.updateMany({
@@ -269,13 +313,27 @@ export class InspectionsService {
       data: { supersededAt: new Date() },
     });
 
-    const marketStatuses =
-      await this.semaphoreService.recalculateForInspectionInTransaction(id, tx);
+    const marketStatuses = context.deferSemaphoreRecalculation
+      ? undefined
+      : await this.semaphoreService.recalculateForInspectionInTransaction(
+          id,
+          tx,
+        );
 
     return {
       ...updated,
       marketStatuses,
     };
+  }
+
+  async recalculateSemaphoreInTransaction(
+    inspectionId: string,
+    tx: Prisma.TransactionClient,
+  ) {
+    return this.semaphoreService.recalculateForInspectionInTransaction(
+      inspectionId,
+      tx,
+    );
   }
 
   private async findByClientRequestId(
@@ -295,18 +353,35 @@ export class InspectionsService {
     if (
       existing.lotId !== dto.lotId ||
       existing.photoId !== dto.photoId ||
-      existing.conductedById !== requestUser.sub
+      existing.conductedById !== requestUser.sub ||
+      existing.status !== (dto.status ?? InspectionStatus.COMPLETED) ||
+      existing.source !== (dto.source ?? ResultSource.MANUAL) ||
+      existing.wssvDetected !== (dto.wssvDetected ?? null) ||
+      existing.wssvConfidence !== (dto.wssvConfidence ?? null) ||
+      existing.wssvLesionCount !== (dto.wssvLesionCount ?? null) ||
+      existing.wssvModelVersion !== (dto.wssvModelVersion ?? null) ||
+      existing.metabisulfiteEstimated !==
+        (dto.metabisulfiteEstimated ?? null) ||
+      existing.metabisulfiteMin !== (dto.metabisulfiteMin ?? null) ||
+      existing.metabisulfiteMax !== (dto.metabisulfiteMax ?? null) ||
+      existing.metabisulfiteModelVersion !==
+        (dto.metabisulfiteModelVersion ?? null)
     ) {
       throw new ConflictException(
-        'Client request ID is already associated with another inspection.',
+        'Client request ID is already associated with a different inspection payload.',
       );
     }
 
-    const marketStatuses = await this.prisma.lotMarketStatus.findMany({
-      where: { lotId: existing.lotId },
-      orderBy: { market: 'asc' },
-    });
-    return { ...existing, marketStatuses };
+    return existing;
+  }
+
+  private async recalculateIdempotentInspection<T extends { id: string }>(
+    inspection: T,
+  ) {
+    const marketStatuses = await this.semaphoreService.recalculateForInspection(
+      inspection.id,
+    );
+    return { ...inspection, marketStatuses };
   }
 
   private validateSource(dto: CreateInspectionDto) {
