@@ -121,6 +121,19 @@ export function DashboardShell() {
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [activeTab, setActiveTab] = useState<SectionTab>('lotes');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
+    return (localStorage.getItem('pristino_theme') as 'light' | 'dark') || 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : '');
+    localStorage.setItem('pristino_theme', theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [companyForm, setCompanyForm] = useState({ name: '', taxId: '', country: 'EC' });
@@ -460,14 +473,24 @@ export function DashboardShell() {
               </button>
             ))}
           </nav>
-          <div className="session-block">
-            <div className="session-block__identity">
-              <span className="session-block__name">{me.name}</span>
-              <span className="session-block__role">{formatRole(me.role)}</span>
-            </div>
-            <button className="button button--secondary" type="button" onClick={logout}>
-              Salir
+          <div className="header-actions">
+            <button
+              className="theme-toggle"
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
+            >
+              {theme === 'light' ? '\u263E' : '\u2600'}
             </button>
+            <div className="session-block">
+              <div className="session-block__identity">
+                <span className="session-block__name">{me.name}</span>
+                <span className="session-block__role">{formatRole(me.role)}</span>
+              </div>
+              <button className="button button--secondary" type="button" onClick={logout}>
+                Salir
+              </button>
+            </div>
           </div>
         </div>
       </header>
