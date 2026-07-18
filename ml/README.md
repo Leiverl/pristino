@@ -11,6 +11,21 @@ Notebook listo para Google Colab:
 El notebook acepta una carpeta de Google Drive o un ZIP ya anotado, ejecuta todo el
 pipeline y devuelve un ZIP con pesos, TFLite, metricas, fingerprint y manifiesto.
 
+Para preparar automaticamente la descarga original `Shrimp Disease Image BD v3` sin
+modificarla, usa su carpeta `Root` como fuente. El script conserva juntas las distintas
+fotos del mismo ejemplar, usa WSSV anotado como positivo y Healthy/BG como negativos:
+
+```bash
+.venv/Scripts/python -m ml.wssv.prepare_shrimp_disease_bd \
+  --source "RUTA/Root" \
+  --output "RUTA/pristino-wssv" \
+  --zip
+```
+
+Sube el ZIP resultante a `MyDrive/pristino-wssv-ready.zip` y conserva la opcion
+predeterminada `SOURCE = 'drive_zip'` en Colab. Tambien puedes subir la carpeta
+extraida y usar `SOURCE = 'drive'`.
+
 El dataset debe usar el perfil local WSSV de YOLO mostrado abajo. El preflight admite
 un directorio local por split e imagenes JPEG o PNG; no admite listas, archivos de
 rutas ni URLs. Esta restriccion mantiene el entrenamiento y el fingerprint auditables:
