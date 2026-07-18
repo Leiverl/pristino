@@ -86,6 +86,8 @@ type AuthResponse = {
   user: User;
 };
 
+type SectionTab = 'lotes' | 'evidencia' | 'mercados' | 'administracion';
+
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ??
   'https://pristino-production.up.railway.app';
@@ -118,6 +120,7 @@ export function DashboardShell() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [activeTab, setActiveTab] = useState<SectionTab>('lotes');
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [companyForm, setCompanyForm] = useState({ name: '', taxId: '', country: 'EC' });
@@ -427,6 +430,13 @@ export function DashboardShell() {
     return null;
   }
 
+  const tabs: Array<{ id: SectionTab; label: string; show: boolean }> = [
+    { id: 'lotes', label: 'Lotes', show: true },
+    { id: 'evidencia', label: 'Evidencia', show: true },
+    { id: 'mercados', label: 'Mercados', show: true },
+    { id: 'administracion', label: 'Administración', show: me.role === 'ADMIN' },
+  ];
+
   const signedInspections = inspections.filter(hasSignedAnalyticalEvidence).length;
   const reports = lots.reduce((total, lot) => total + (lot._count?.reports ?? 0), 0);
   const activeRules = marketRules.filter((rule) => rule.isActive).length;
@@ -437,12 +447,18 @@ export function DashboardShell() {
       <header className="manifest-header">
         <div className="shell manifest-header__inner">
           <Brand />
-          <nav className="top-nav" aria-label="Navegación operativa">
-            <a href="#resumen">Resumen</a>
-            <a href="#lotes">Lotes</a>
-            <a href="#evidencia">Evidencia</a>
-            <a href="#mercados">Mercados</a>
-            {me.role === 'ADMIN' ? <a href="#administracion">Administración</a> : null}
+          <nav className="tab-nav" aria-label="Secciones operativas" role="tablist">
+            {tabs.filter((t) => t.show).map((tab) => (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                aria-controls={`panel-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </nav>
           <div className="session-block">
             <div className="session-block__identity">
@@ -457,7 +473,7 @@ export function DashboardShell() {
       </header>
 
       <main id="contenido" className="shell dashboard-main" aria-busy={isPending}>
-        <section id="resumen" className="overview">
+        <section className="overview">
           <div>
             <p className="eyebrow">Manifiesto operativo / Sesión activa</p>
             <h1>Control de embarque, {me.name.split(' ')[0]}.</h1>
@@ -493,278 +509,271 @@ export function DashboardShell() {
           <StatCard label="Evidencias firmadas" value={signedInspections} />
         </section>
 
-        <div className="section-grid">
-          <Panel
-            id="lotes"
-            title="Lotes en custodia"
-            description="Registro de carga, origen operativo y estado actual."
-            className="panel--wide"
-          >
-            {lots.length === 0 ? (
-              <EmptyState
-                title="No hay lotes visibles"
-                description={
-                  me.role === 'IMPORTER'
-                    ? 'Su empresa todavía no tiene lotes asignados.'
-                    : 'Cree el primer lote para iniciar su cadena de evidencia.'
-                }
-              />
-            ) : (
-              <div className="data-table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Lote</th>
-                      <th>Empresa</th>
-                      <th>Peso</th>
-                      <th>Puerto destino</th>
-                      <th>Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lots.map((lot) => (
-                      <tr key={lot.id}>
-                        <td data-label="Lote">
-                          <strong>{lot.batchCode}</strong>
-                          <small>{formatSpecies(lot.species)}</small>
-                        </td>
-                        <td data-label="Empresa">{lot.company.name}</td>
-                        <td data-label="Peso">{lot.weightKg} kg</td>
-                        <td data-label="Destino">{lot.destinationPort ?? 'No asignado'}</td>
-                        <td data-label="Estado"><span className="tag">{formatLabel(lot.status)}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {me.role !== 'IMPORTER' ? (
-              <form className="form-block" onSubmit={handleCreateLot}>
-                <h3 className="form-title">Registrar nuevo lote</h3>
-                <fieldset className="form-grid" disabled={isPending}>
-                  <Field
-                    label="Código de lote"
-                    name="batchCode"
-                    autoComplete="off"
-                    required
-                    value={lotForm.batchCode}
-                    onChange={(value) => setLotForm((current) => ({ ...current, batchCode: value }))}
+        <div className="tab-content">
+          {activeTab === 'lotes' ? (
+            <div className="tab-panel" id="panel-lotes" role="tabpanel" aria-label="Lotes">
+              <PanelCard title="Lotes en custodia" description="Registro de carga, origen operativo y estado actual.">
+                {lots.length === 0 ? (
+                  <EmptyState
+                    title="No hay lotes visibles"
+                    description={
+                      me.role === 'IMPORTER'
+                        ? 'Su empresa todavía no tiene lotes asignados.'
+                        : 'Cree el primer lote para iniciar su cadena de evidencia.'
+                    }
                   />
-                  <Field
-                    label="Peso (kg)"
-                    name="weightKg"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    required
-                    value={lotForm.weightKg}
-                    onChange={(value) => setLotForm((current) => ({ ...current, weightKg: value }))}
-                  />
-                  <SelectField
-                    label="Empresa"
-                    name="companyId"
-                    required
-                    value={lotForm.companyId}
-                    options={companyOptions}
-                    onChange={(value) => setLotForm((current) => ({ ...current, companyId: value }))}
-                  />
-                  <SelectField
-                    label="Especie"
-                    name="species"
-                    required
-                    value={lotForm.species}
-                    options={[
-                      { label: 'Litopenaeus vannamei', value: 'VANNAMEI' },
-                      { label: 'Penaeus monodon', value: 'MONODON' },
-                      { label: 'Otra', value: 'OTHER' },
-                    ]}
-                    onChange={(value) => setLotForm((current) => ({ ...current, species: value }))}
-                  />
-                  <div className="field--span-2">
-                    <Field
-                      label="Puerto de destino"
-                      name="destinationPort"
-                      autoComplete="off"
-                      value={lotForm.destinationPort}
-                      onChange={(value) =>
-                        setLotForm((current) => ({ ...current, destinationPort: value }))
-                      }
-                    />
+                ) : (
+                  <div className="data-table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Lote</th>
+                          <th>Empresa</th>
+                          <th>Peso</th>
+                          <th>Puerto destino</th>
+                          <th>Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {lots.map((lot) => (
+                          <tr key={lot.id}>
+                            <td data-label="Lote">
+                              <strong>{lot.batchCode}</strong>
+                              <small>{formatSpecies(lot.species)}</small>
+                            </td>
+                            <td data-label="Empresa">{lot.company.name}</td>
+                            <td data-label="Peso">{lot.weightKg} kg</td>
+                            <td data-label="Destino">{lot.destinationPort ?? 'No asignado'}</td>
+                            <td data-label="Estado"><span className="tag">{formatLabel(lot.status)}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <button className="button button--span-2" type="submit" disabled={isPending}>
-                    {isPending ? 'Registrando…' : 'Registrar lote'}
-                  </button>
-                </fieldset>
-              </form>
-            ) : null}
-          </Panel>
+                )}
 
-          <Panel
-            id="mercados"
-            title="Reglas de mercado"
-            description={me.role === 'ADMIN' ? 'Edición regulatoria controlada.' : 'Consulta en modo de solo lectura.'}
-            className="panel--narrow"
-          >
-            {marketRules.length === 0 ? (
-              <EmptyState
-                title="Sin reglas disponibles"
-                description="No se encontraron reglas de mercado en el ámbito actual."
-              />
-            ) : (
-              <div className="rule-list">
-                {marketRules.map((rule) => (
-                  <MarketRuleCard
-                    key={rule.id}
-                    rule={rule}
-                    onSave={handleUpdateRule}
-                    canEdit={me.role === 'ADMIN'}
-                    isBusy={isPending}
-                  />
-                ))}
-              </div>
-            )}
-          </Panel>
-
-          <Panel
-            id="evidencia"
-            title="Evidencia de laboratorio"
-            description="Proveniencia analítica por inspección; solo una firma webhook se considera verificada."
-            className="panel--wide"
-          >
-            {inspections.length === 0 ? (
-              <EmptyState
-                title="Sin inspecciones registradas"
-                description="La evidencia aparecerá aquí cuando una inspección quede asociada a un lote."
-              />
-            ) : (
-              <div className="inspection-list">
-                {inspections.slice(0, 8).map((inspection) => {
-                  const isSigned = hasSignedAnalyticalEvidence(inspection);
-                  const hasSignedReference =
-                    inspection.labResultSource === 'SIGNED_WEBHOOK' && !isSigned;
-                  return (
-                    <article key={inspection.id} className="inspection-record">
-                      <div className="inspection-record__head">
-                        <div>
-                          <h3 className="record__title">{inspection.lot.batchCode}</h3>
-                          <p className="record__meta">{inspection.lot.company.name}</p>
-                        </div>
-                        <span className={`status ${isSigned ? 'status--verified' : inspection.labConfirmed || hasSignedReference ? 'status--unverified' : ''}`}>
-                          {isSigned
-                            ? 'Laboratorio firmado'
-                            : hasSignedReference
-                              ? 'Referencia firmada sin analítica'
-                            : inspection.labConfirmed
-                              ? 'Entrada no verificada'
-                              : 'Resultado pendiente'}
-                        </span>
+                {me.role !== 'IMPORTER' ? (
+                  <form className="form-block" onSubmit={handleCreateLot}>
+                    <h3 className="form-title">Registrar nuevo lote</h3>
+                    <fieldset className="form-grid" disabled={isPending}>
+                      <Field
+                        label="Código de lote"
+                        name="batchCode"
+                        autoComplete="off"
+                        required
+                        value={lotForm.batchCode}
+                        onChange={(value) => setLotForm((current) => ({ ...current, batchCode: value }))}
+                      />
+                      <Field
+                        label="Peso (kg)"
+                        name="weightKg"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        required
+                        value={lotForm.weightKg}
+                        onChange={(value) => setLotForm((current) => ({ ...current, weightKg: value }))}
+                      />
+                      <SelectField
+                        label="Empresa"
+                        name="companyId"
+                        required
+                        value={lotForm.companyId}
+                        options={companyOptions}
+                        onChange={(value) => setLotForm((current) => ({ ...current, companyId: value }))}
+                      />
+                      <SelectField
+                        label="Especie"
+                        name="species"
+                        required
+                        value={lotForm.species}
+                        options={[
+                          { label: 'Litopenaeus vannamei', value: 'VANNAMEI' },
+                          { label: 'Penaeus monodon', value: 'MONODON' },
+                          { label: 'Otra', value: 'OTHER' },
+                        ]}
+                        onChange={(value) => setLotForm((current) => ({ ...current, species: value }))}
+                      />
+                      <div className="field--span-2">
+                        <Field
+                          label="Puerto de destino"
+                          name="destinationPort"
+                          autoComplete="off"
+                          value={lotForm.destinationPort}
+                          onChange={(value) =>
+                            setLotForm((current) => ({ ...current, destinationPort: value }))
+                          }
+                        />
                       </div>
-                      <dl className="metric-grid">
-                        <MetricCard
-                          label={`${formatInspectionSource(inspection.source)} / Metabisulfito`}
-                          value={inspection.metabisulfiteEstimated != null ? `${inspection.metabisulfiteEstimated} ppm` : 'No disponible'}
-                        />
-                        <MetricCard
-                          label="Laboratorio / Metabisulfito"
-                          value={inspection.labMetabisulfite != null ? `${inspection.labMetabisulfite} ppm` : 'Pendiente'}
-                        />
-                        <MetricCard
-                          label={`${formatInspectionSource(inspection.source)} / WSSV`}
-                          value={inspection.wssvDetected === null ? 'No disponible' : inspection.wssvDetected ? 'Detectado' : 'No detectado'}
-                        />
-                        <MetricCard
-                          label="Laboratorio / WSSV"
-                          value={inspection.labWssvResult === null ? 'Pendiente' : inspection.labWssvResult ? 'Detectado' : 'No detectado'}
-                        />
-                      </dl>
-                      <p className="record__meta">Referencia: {inspection.labReportRef ?? 'Sin referencia'}</p>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </Panel>
+                      <button className="button button--span-2" type="submit" disabled={isPending}>
+                        {isPending ? 'Registrando…' : 'Registrar lote'}
+                      </button>
+                    </fieldset>
+                  </form>
+                ) : null}
+              </PanelCard>
+            </div>
+          ) : null}
 
-          <Panel
-            title="Lectura operativa"
-            description="Criterios de interpretación para la mesa de control."
-            className="panel--narrow"
-          >
-            <ul className="operational-note">
-              <li>El cribado y la entrada manual no sustituyen evidencia analítica firmada.</li>
-              <li>Los resultados pendientes permanecen sin estado de confianza hasta recibir procedencia verificable.</li>
-              <li>Las reglas sin fuente o vigencia verificadas no deben interpretarse como autorización de embarque.</li>
-            </ul>
-          </Panel>
-
-          <Panel
-            id="administracion"
-            title="Empresas"
-            description="Entidades visibles dentro del ámbito de esta sesión."
-          >
-            {companies.length === 0 ? (
-              <EmptyState title="Sin empresas visibles" description="No hay empresas disponibles para esta sesión." />
-            ) : (
-              <ul className="record-list">
-              {companies.map((company) => (
-                <li key={company.id} className="record">
-                  <div>
-                    <h3 className="record__title">{company.name}</h3>
-                    <p className="record__meta">RUC {company.taxId} · {company.country}</p>
+          {activeTab === 'evidencia' ? (
+            <div className="tab-panel" id="panel-evidencia" role="tabpanel" aria-label="Evidencia">
+              <PanelCard title="Evidencia de laboratorio" description="Proveniencia analítica por inspección; solo una firma webhook se considera verificada.">
+                {inspections.length === 0 ? (
+                  <EmptyState
+                    title="Sin inspecciones registradas"
+                    description="La evidencia aparecerá aquí cuando una inspección quede asociada a un lote."
+                  />
+                ) : (
+                  <div className="inspection-list">
+                    {inspections.slice(0, 8).map((inspection) => {
+                      const isSigned = hasSignedAnalyticalEvidence(inspection);
+                      const hasSignedReference =
+                        inspection.labResultSource === 'SIGNED_WEBHOOK' && !isSigned;
+                      return (
+                        <article key={inspection.id} className="inspection-record">
+                          <div className="inspection-record__head">
+                            <div>
+                              <h3 className="record__title">{inspection.lot.batchCode}</h3>
+                              <p className="record__meta">{inspection.lot.company.name}</p>
+                            </div>
+                            <span className={`status ${isSigned ? 'status--verified' : inspection.labConfirmed || hasSignedReference ? 'status--unverified' : ''}`}>
+                              {isSigned
+                                ? 'Laboratorio firmado'
+                                : hasSignedReference
+                                  ? 'Referencia firmada sin analítica'
+                                : inspection.labConfirmed
+                                  ? 'Entrada no verificada'
+                                  : 'Resultado pendiente'}
+                            </span>
+                          </div>
+                          <dl className="metric-grid">
+                            <MetricCard
+                              label={`${formatInspectionSource(inspection.source)} / Metabisulfito`}
+                              value={inspection.metabisulfiteEstimated != null ? `${inspection.metabisulfiteEstimated} ppm` : 'No disponible'}
+                            />
+                            <MetricCard
+                              label="Laboratorio / Metabisulfito"
+                              value={inspection.labMetabisulfite != null ? `${inspection.labMetabisulfite} ppm` : 'Pendiente'}
+                            />
+                            <MetricCard
+                              label={`${formatInspectionSource(inspection.source)} / WSSV`}
+                              value={inspection.wssvDetected === null ? 'No disponible' : inspection.wssvDetected ? 'Detectado' : 'No detectado'}
+                            />
+                            <MetricCard
+                              label="Laboratorio / WSSV"
+                              value={inspection.labWssvResult === null ? 'Pendiente' : inspection.labWssvResult ? 'Detectado' : 'No detectado'}
+                            />
+                          </dl>
+                          <p className="record__meta">Referencia: {inspection.labReportRef ?? 'Sin referencia'}</p>
+                        </article>
+                      );
+                    })}
                   </div>
-                  <span className="tag">{company._count?.lots ?? 0} lotes</span>
-                </li>
-              ))}
-              </ul>
-            )}
+                )}
+              </PanelCard>
 
-            {me.role === 'ADMIN' ? (
-              <form className="form-block" onSubmit={handleCreateCompany}>
-                <h3 className="form-title">Registrar empresa</h3>
-                <fieldset className="form-grid form-grid--single" disabled={isPending}>
-                  <Field label="Razón social" name="companyName" autoComplete="organization" required value={companyForm.name} onChange={(value) => setCompanyForm((current) => ({ ...current, name: value }))} />
-                  <Field label="RUC" name="taxId" autoComplete="off" required value={companyForm.taxId} onChange={(value) => setCompanyForm((current) => ({ ...current, taxId: value }))} />
-                  <Field label="País" name="country" autoComplete="country" required value={companyForm.country} onChange={(value) => setCompanyForm((current) => ({ ...current, country: value }))} />
-                  <button className="button" type="submit" disabled={isPending}>{isPending ? 'Registrando…' : 'Registrar empresa'}</button>
-                </fieldset>
-              </form>
-            ) : null}
-          </Panel>
+              <PanelCard title="Lectura operativa" description="Criterios de interpretación para la mesa de control.">
+                <ul className="operational-note">
+                  <li>El cribado y la entrada manual no sustituyen evidencia analítica firmada.</li>
+                  <li>Los resultados pendientes permanecen sin estado de confianza hasta recibir procedencia verificable.</li>
+                  <li>Las reglas sin fuente o vigencia verificadas no deben interpretarse como autorización de embarque.</li>
+                </ul>
+              </PanelCard>
+            </div>
+          ) : null}
 
-          <Panel title="Usuarios" description="Identidades y permisos operativos visibles.">
-            {users.length === 0 ? (
-              <EmptyState title="Sin usuarios visibles" description="No hay usuarios disponibles para esta sesión." />
-            ) : (
-              <ul className="record-list">
-              {users.map((user) => (
-                <li key={user.id} className="record">
-                  <div>
-                    <h3 className="record__title">{user.name}</h3>
-                    <p className="record__meta">{user.email}</p>
+          {activeTab === 'mercados' ? (
+            <div className="tab-panel" id="panel-mercados" role="tabpanel" aria-label="Mercados">
+              <PanelCard title="Reglas de mercado" description={me.role === 'ADMIN' ? 'Edición regulatoria controlada.' : 'Consulta en modo de solo lectura.'}>
+                {marketRules.length === 0 ? (
+                  <EmptyState
+                    title="Sin reglas disponibles"
+                    description="No se encontraron reglas de mercado en el ámbito actual."
+                  />
+                ) : (
+                  <div className="rule-list">
+                    {marketRules.map((rule) => (
+                      <MarketRuleCard
+                        key={rule.id}
+                        rule={rule}
+                        onSave={handleUpdateRule}
+                        canEdit={me.role === 'ADMIN'}
+                        isBusy={isPending}
+                      />
+                    ))}
                   </div>
-                  <div className="session-block">
-                    <span className="tag">{formatRole(user.role)}</span>
-                    <span className="tag">{user.isActive ? 'Activo' : 'Inactivo'}</span>
-                  </div>
-                </li>
-              ))}
-              </ul>
-            )}
-            {me.role === 'ADMIN' ? (
-              <form className="form-block" onSubmit={handleCreateUser}>
-                <h3 className="form-title">Crear usuario operativo</h3>
-                <fieldset className="form-grid" disabled={isPending}>
-                  <Field label="Nombre completo" name="userName" autoComplete="name" required value={userForm.name} onChange={(value) => setUserForm((current) => ({ ...current, name: value }))} />
-                  <Field label="Correo electrónico" name="userEmail" type="email" autoComplete="email" required value={userForm.email} onChange={(value) => setUserForm((current) => ({ ...current, email: value }))} />
-                  <Field label="Contraseña temporal" name="temporaryPassword" type="password" autoComplete="new-password" required value={userForm.password} onChange={(value) => setUserForm((current) => ({ ...current, password: value }))} />
-                  <SelectField label="Rol" name="userRole" required value={userForm.role} options={[{ label: 'Supervisor', value: 'SUPERVISOR' }, { label: 'Importador', value: 'IMPORTER' }, { label: 'Administrador', value: 'ADMIN' }]} onChange={(value) => setUserForm((current) => ({ ...current, role: value as Role }))} />
-                  <SelectField label="Empresa" name="userCompany" value={userForm.companyId} options={[{ label: 'Sin empresa asignada', value: '' }, ...companyOptions]} onChange={(value) => setUserForm((current) => ({ ...current, companyId: value }))} />
-                  <button className="button" type="submit" disabled={isPending}>{isPending ? 'Creando…' : 'Crear usuario'}</button>
-                </fieldset>
-              </form>
-            ) : null}
-          </Panel>
+                )}
+              </PanelCard>
+            </div>
+          ) : null}
+
+          {activeTab === 'administracion' ? (
+            <div className="tab-panel" id="panel-administracion" role="tabpanel" aria-label="Administración">
+              <PanelCard title="Empresas" description="Entidades visibles dentro del ámbito de esta sesión.">
+                {companies.length === 0 ? (
+                  <EmptyState title="Sin empresas visibles" description="No hay empresas disponibles para esta sesión." />
+                ) : (
+                  <ul className="record-list">
+                  {companies.map((company) => (
+                    <li key={company.id} className="record">
+                      <div>
+                        <h3 className="record__title">{company.name}</h3>
+                        <p className="record__meta">RUC {company.taxId} · {company.country}</p>
+                      </div>
+                      <span className="tag">{company._count?.lots ?? 0} lotes</span>
+                    </li>
+                  ))}
+                  </ul>
+                )}
+
+                {me.role === 'ADMIN' ? (
+                  <form className="form-block" onSubmit={handleCreateCompany}>
+                    <h3 className="form-title">Registrar empresa</h3>
+                    <fieldset className="form-grid form-grid--single" disabled={isPending}>
+                      <Field label="Razón social" name="companyName" autoComplete="organization" required value={companyForm.name} onChange={(value) => setCompanyForm((current) => ({ ...current, name: value }))} />
+                      <Field label="RUC" name="taxId" autoComplete="off" required value={companyForm.taxId} onChange={(value) => setCompanyForm((current) => ({ ...current, taxId: value }))} />
+                      <Field label="País" name="country" autoComplete="country" required value={companyForm.country} onChange={(value) => setCompanyForm((current) => ({ ...current, country: value }))} />
+                      <button className="button" type="submit" disabled={isPending}>{isPending ? 'Registrando…' : 'Registrar empresa'}</button>
+                    </fieldset>
+                  </form>
+                ) : null}
+              </PanelCard>
+
+              <PanelCard title="Usuarios" description="Identidades y permisos operativos visibles.">
+                {users.length === 0 ? (
+                  <EmptyState title="Sin usuarios visibles" description="No hay usuarios disponibles para esta sesión." />
+                ) : (
+                  <ul className="record-list">
+                  {users.map((user) => (
+                    <li key={user.id} className="record">
+                      <div>
+                        <h3 className="record__title">{user.name}</h3>
+                        <p className="record__meta">{user.email}</p>
+                      </div>
+                      <div className="session-block">
+                        <span className="tag">{formatRole(user.role)}</span>
+                        <span className="tag">{user.isActive ? 'Activo' : 'Inactivo'}</span>
+                      </div>
+                    </li>
+                  ))}
+                  </ul>
+                )}
+                {me.role === 'ADMIN' ? (
+                  <form className="form-block" onSubmit={handleCreateUser}>
+                    <h3 className="form-title">Crear usuario operativo</h3>
+                    <fieldset className="form-grid" disabled={isPending}>
+                      <Field label="Nombre completo" name="userName" autoComplete="name" required value={userForm.name} onChange={(value) => setUserForm((current) => ({ ...current, name: value }))} />
+                      <Field label="Correo electrónico" name="userEmail" type="email" autoComplete="email" required value={userForm.email} onChange={(value) => setUserForm((current) => ({ ...current, email: value }))} />
+                      <Field label="Contraseña temporal" name="temporaryPassword" type="password" autoComplete="new-password" required value={userForm.password} onChange={(value) => setUserForm((current) => ({ ...current, password: value }))} />
+                      <SelectField label="Rol" name="userRole" required value={userForm.role} options={[{ label: 'Supervisor', value: 'SUPERVISOR' }, { label: 'Importador', value: 'IMPORTER' }, { label: 'Administrador', value: 'ADMIN' }]} onChange={(value) => setUserForm((current) => ({ ...current, role: value as Role }))} />
+                      <SelectField label="Empresa" name="userCompany" value={userForm.companyId} options={[{ label: 'Sin empresa asignada', value: '' }, ...companyOptions]} onChange={(value) => setUserForm((current) => ({ ...current, companyId: value }))} />
+                      <button className="button" type="submit" disabled={isPending}>{isPending ? 'Creando…' : 'Crear usuario'}</button>
+                    </fieldset>
+                  </form>
+                ) : null}
+              </PanelCard>
+            </div>
+          ) : null}
         </div>
       </main>
     </div>
@@ -809,28 +818,24 @@ function TraceRail({ items }: { items: Array<[string, string, string]> }) {
   );
 }
 
-function Panel({
-  id,
+function PanelCard({
   title,
   description,
-  className = '',
   children,
 }: {
-  id?: string;
   title: string;
   description?: string;
-  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className={`panel ${className}`}>
-      <header className="panel__head">
+    <section className="panel-card">
+      <header className="panel-card__head">
         <div>
           <h2>{title}</h2>
           {description ? <p>{description}</p> : null}
         </div>
       </header>
-      <div className="panel__body">{children}</div>
+      <div className="panel-card__body">{children}</div>
     </section>
   );
 }
