@@ -452,6 +452,8 @@ DECLARE
   wssv_analysis "LaboratoryAnalysis"%ROWTYPE;
   has_metabisulfite BOOLEAN;
   has_wssv BOOLEAN;
+  expected_metabisulfite DOUBLE PRECISION;
+  expected_wssv BOOLEAN;
 BEGIN
   IF NEW."eventType" = 'lab.result'
     AND OLD."processedAt" IS NULL
@@ -545,6 +547,16 @@ BEGIN
     WHERE "evidenceId" = evidence_record.evidence_id
       AND "analyte" = 'WSSV';
     has_wssv := FOUND;
+
+    IF has_metabisulfite
+      AND metabisulfite_analysis."concentrationBasis" = 'EDIBLE_PORTION'
+    THEN
+      expected_metabisulfite := metabisulfite_analysis."numericResult";
+    END IF;
+
+    IF has_wssv THEN
+      expected_wssv := wssv_analysis."booleanResult";
+    END IF;
 
     IF (NEW."payload" ? 'metabisulfite') IS DISTINCT FROM has_metabisulfite
       OR (NEW."payload" ? 'wssv') IS DISTINCT FROM has_wssv
@@ -662,15 +674,8 @@ BEGIN
       END IF;
     END IF;
 
-    IF evidence_record.lab_metabisulfite IS DISTINCT FROM
-        CASE
-          WHEN has_metabisulfite
-            AND metabisulfite_analysis."concentrationBasis" = 'EDIBLE_PORTION'
-          THEN metabisulfite_analysis."numericResult"
-          ELSE NULL
-        END
-      OR evidence_record.lab_wssv_result IS DISTINCT FROM
-        CASE WHEN has_wssv THEN wssv_analysis."booleanResult" ELSE NULL END
+    IF evidence_record.lab_metabisulfite IS DISTINCT FROM expected_metabisulfite
+      OR evidence_record.lab_wssv_result IS DISTINCT FROM expected_wssv
     THEN
       RAISE EXCEPTION 'Signed inspection scalars do not match structured analyses';
     END IF;
