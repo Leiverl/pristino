@@ -29,7 +29,9 @@
     "prisma:migrate:deploy": "npm run migrate:deploy --workspace @pristino/prisma",
     "prisma:seed": "npm run seed --workspace @pristino/prisma",
     "prisma:verify:fresh": "node scripts/verify-fresh-migrations.mjs",
-    "smoke:production": "node scripts/production-smoke.mjs"
+    "smoke:production": "node scripts/production-smoke.mjs",
+    "ml:test": "python -m unittest discover -s ml/tests -p test_*.py",
+    "ml:wssv:validate": "python -m ml.wssv.validate_dataset"
   },
   "devDependencies": {
     "turbo": "^2.5.8"

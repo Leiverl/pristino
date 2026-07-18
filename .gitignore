@@ -16,3 +16,7 @@ backend/apps/worker/dist/
 
 *.log
 .uploads/
+
+ml/artifacts/
+ml/data/
+ml/**/__pycache__/

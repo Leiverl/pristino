@@ -4,7 +4,9 @@ Este directorio contiene pipelines reproducibles, no modelos clinicamente valida
 
 ## WSSV
 
-El dataset debe usar formato YOLO:
+El dataset debe usar el perfil local WSSV de YOLO mostrado abajo. El preflight admite
+un directorio local por split e imagenes JPEG o PNG; no admite listas, archivos de
+rutas ni URLs. Esta restriccion mantiene el entrenamiento y el fingerprint auditables:
 
 ```text
 ml/data/wssv/
@@ -15,13 +17,30 @@ ml/data/wssv/
   dataset.yaml
 ```
 
-Entrenamiento y exportacion:
+Primero valida el dataset. El preflight rechaza etiquetas YOLO invalidas, clases no
+declaradas, imagenes corruptas por firma, labels huerfanos, contenido duplicado y
+fuga entre `train` y `val`. Tambien genera un hash SHA-256 reproducible del dataset:
 
 ```bash
 python -m venv .venv
 .venv/Scripts/pip install -r ml/requirements.txt
-.venv/Scripts/python ml/wssv/train.py
-.venv/Scripts/python ml/wssv/export.py
+.venv/Scripts/python -m ml.wssv.validate_dataset
+```
+
+El reporte se escribe en `ml/artifacts/wssv/dataset-validation.json`. El fingerprint
+depende de clases, rutas logicas y bytes de imagenes/labels; no cambia por comentarios,
+formato del YAML ni por mover la carpeta. El entrenamiento genera un YAML interno con
+rutas absolutas y ejecuta el mismo preflight antes de cargar Ultralytics:
+
+```bash
+.venv/Scripts/python -m ml.wssv.train
+.venv/Scripts/python -m ml.wssv.export
+```
+
+Las pruebas del validador no necesitan TensorFlow ni Ultralytics:
+
+```bash
+.venv/Scripts/python -m unittest discover -s ml/tests -p test_*.py
 ```
 
 ## Metabisulfito
@@ -47,5 +66,7 @@ Solo publicar un modelo si cumple las metricas documentadas y conserva:
 - hash del dataset
 - metricas de validacion
 - rango de uso admitido
+- fingerprint SHA-256 del dataset producido por el preflight
+- hash SHA-256 de los pesos y manifiesto `training-run.json`
 
 Copiar los artefactos aprobados a `apps/mobile/assets/models/` y actualizar `model-manifest.json`.
