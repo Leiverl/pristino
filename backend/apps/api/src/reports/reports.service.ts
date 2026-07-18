@@ -297,7 +297,9 @@ export class ReportsService {
     const hash = sha256(JSON.stringify(snapshot));
     const publicReportBaseUrl = (
       this.configService.get<string>('PUBLIC_REPORT_BASE_URL') ??
-      'http://localhost:3000/public/report'
+      (process.env.NODE_ENV === 'production'
+        ? 'https://pristino-dashboard.vercel.app/public/report'
+        : 'http://localhost:3000/public/report')
     ).replace(/\/+$/, '');
     const publicReportUrl = `${publicReportBaseUrl}/${hash}`;
     const qrData = JSON.stringify({

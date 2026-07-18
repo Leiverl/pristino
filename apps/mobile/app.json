@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
@@ -13,6 +13,7 @@
       }
     },
     "android": {
+      "package": "com.leiverl.pristino",
       "permissions": [
         "CAMERA"
       ],
@@ -30,6 +31,12 @@
     "plugins": [
       "expo-sqlite",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "1165cc6f-c0d8-4d8b-98a6-f5cba126ce10"
+      }
+    },
+    "owner": "leiverl"
   }
 }

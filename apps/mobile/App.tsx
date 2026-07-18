@@ -3,17 +3,18 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -38,8 +39,11 @@ import { hasExactApiOrigin, resolveApiConfiguration } from './src/api-config';
 import { getInferenceAvailability } from './src/ml/inference';
 
 type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
-type AuthenticatedMode = 'inspection' | 'health' | 'evidence';
+type AuthenticatedMode = 'overview' | 'inspection' | 'health' | 'evidence';
 type InspectionStage = 'lot' | 'photo' | 'findings' | 'review';
+type ReportActionKind = 'public' | 'pdf' | 'explorer' | 'anchor';
+type StatusTone = 'green' | 'yellow' | 'red' | 'neutral';
+type ThemeMode = 'light' | 'dark';
 
 type User = {
   id: string;
@@ -51,6 +55,7 @@ type User = {
   company?: {
     id: string;
     name: string;
+    taxId: string;
   } | null;
 };
 
@@ -60,10 +65,22 @@ type Lot = {
   weightKg: number;
   species: string;
   status: string;
+  originFarm: string | null;
+  harvestDate: string | null;
+  containerId: string | null;
   destinationPort: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
   company: {
     id: string;
     name: string;
+    taxId: string;
+  };
+  _count?: {
+    inspections: number;
+    reports: number;
+    photos: number;
   };
 };
 
@@ -72,6 +89,14 @@ type MarketRule = {
   market: string;
   name: string;
   maxMetabisulfitePpm: number | null;
+  regulatoryVersion: string;
+  sourceUrl: string | null;
+  effectiveAt: string | null;
+  approvalStatus: string;
+  isActive: boolean;
+  wssvRequired: boolean;
+  wssvTolerance: string | null;
+  notes: string | null;
 };
 
 type AuthResponse = {
@@ -99,8 +124,16 @@ type InspectionResponse = {
 type ReportResponse = {
   id: string;
   hash: string;
+  qrData: string;
   qrImageUrl: string | null;
-  publicReportUrl?: string;
+  publicReportUrl: string | null;
+};
+
+type CreatedReportResponse = ReportResponse & {
+  reportUrl: string | null;
+  pdfHash: string | null;
+  generatedAt: string;
+  supersededAt: string | null;
 };
 
 type AnchorResponse = {
@@ -109,6 +142,23 @@ type AnchorResponse = {
   signature: string | null;
   txHash: string | null;
   txUrl: string | null;
+  contentHash: string;
+  anchoredAt: string;
+  confirmedAt: string | null;
+};
+
+type ReportDetail = {
+  id: string;
+  hash: string;
+  pdfHash: string | null;
+  generatedAt: string;
+  supersededAt: string | null;
+  qrData: string;
+  qrImageUrl: string | null;
+  reportUrl: string | null;
+  blockchainAnchor: TraceAnchor | null;
+  blockchainVerification: boolean;
+  legacyUnverifiable: boolean;
 };
 
 type LaboratoryAnalysis = {
@@ -203,6 +253,8 @@ type TraceAnchor = AnchorResponse & {
 
 type TraceReport = {
   id: string;
+  reportUrl: string | null;
+  qrData: string;
   hash: string;
   pdfHash: string | null;
   generatedAt: string;
@@ -217,26 +269,63 @@ type LotTrace = Lot & {
   reports: TraceReport[];
 };
 
-const colors = {
-  harbor: '#031F24',
-  harborDeep: '#02171B',
-  petrol: '#062E33',
-  petrolRaised: '#083A3F',
-  petrolPressed: '#0B474B',
-  line: '#235158',
-  lineStrong: '#3A6868',
-  salt: '#F2EBDD',
-  saltMuted: '#D4D4C5',
-  kelp: '#86A18E',
-  kelpDeep: '#587665',
-  coral: '#E8876A',
-  coralPressed: '#D9785E',
-  ink: '#112A2C',
-  trafficGreen: '#5FA37C',
-  trafficYellow: '#D5AE4F',
-  trafficRed: '#D86262',
-  trafficUnknown: '#9BA6A0',
+const lightColors = {
+  harbor: '#EAF0ED',
+  harborDeep: '#F4F7F6',
+  petrol: '#FFFFFF',
+  petrolRaised: '#E8F2EF',
+  petrolPressed: '#DDE9E5',
+  line: '#D7E1DD',
+  lineStrong: '#B5C7BF',
+  salt: '#10251E',
+  saltMuted: '#405A50',
+  kelp: '#5F786E',
+  kelpDeep: '#8FA89E',
+  coral: '#0B6B5D',
+  coralPressed: '#085548',
+  ink: '#FFFFFF',
+  trafficGreen: '#277A4C',
+  trafficYellow: '#946900',
+  trafficRed: '#B54038',
+  trafficUnknown: '#60776E',
+} as const;
+
+type ThemeColors = { [Key in keyof typeof lightColors]: string };
+
+const darkColors: ThemeColors = {
+  harbor: '#0B1A16',
+  harborDeep: '#081411',
+  petrol: '#0E211B',
+  petrolRaised: '#142B24',
+  petrolPressed: '#1B382F',
+  line: '#244039',
+  lineStrong: '#3B5B50',
+  salt: '#F3F1E8',
+  saltMuted: '#C0CEC8',
+  kelp: '#92AA9F',
+  kelpDeep: '#547568',
+  coral: '#55C9B1',
+  coralPressed: '#3DB49D',
+  ink: '#071410',
+  trafficGreen: '#75D39A',
+  trafficYellow: '#F0C66A',
+  trafficRed: '#FF8B82',
+  trafficUnknown: '#A3B7AE',
 };
+
+const themePreferenceKey = 'pristino_theme_v1';
+const themeStyles = {
+  light: createStyles(lightColors),
+  dark: createStyles(darkColors),
+};
+type ThemeContextValue = {
+  mode: ThemeMode;
+  colors: ThemeColors;
+  styles: (typeof themeStyles)[ThemeMode];
+  toggleTheme: () => void;
+};
+
+const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const apiConfiguration = resolveApiConfiguration(
   process.env.EXPO_PUBLIC_API_URL,
@@ -273,6 +362,57 @@ const defaultInspectionForm = {
 const mobileRefreshPromises = new Map<string, Promise<AuthResponse | null>>();
 
 export default function App() {
+  return (
+    <ThemeProvider>
+      <PristinoApp />
+    </ThemeProvider>
+  );
+}
+
+function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const [mode, setMode] = useState<ThemeMode>('light');
+  const manualSelectionRef = useRef(false);
+
+  useEffect(() => {
+    void SecureStore.getItemAsync(themePreferenceKey).then((storedMode) => {
+      if (
+        !manualSelectionRef.current &&
+        (storedMode === 'light' || storedMode === 'dark')
+      ) {
+        setMode(storedMode);
+      }
+    }).catch(() => undefined);
+  }, []);
+
+  function toggleTheme() {
+    manualSelectionRef.current = true;
+    const nextMode = mode === 'light' ? 'dark' : 'light';
+    setMode(nextMode);
+    void SecureStore.setItemAsync(themePreferenceKey, nextMode).catch(() => undefined);
+  }
+
+  return (
+    <ThemeContext.Provider
+      value={{
+        mode,
+        colors: mode === 'light' ? lightColors : darkColors,
+        styles: themeStyles[mode],
+        toggleTheme,
+      }}
+    >
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+function useTheme() {
+  const theme = useContext(ThemeContext);
+  if (!theme) throw new Error('useTheme debe usarse dentro de ThemeProvider.');
+  return theme;
+}
+
+function PristinoApp() {
+  const { colors, mode, styles } = useTheme();
   const inferenceAvailability = getInferenceAvailability();
   const cameraRef = useRef<CameraView | null>(null);
   const busyRef = useRef(false);
@@ -284,13 +424,17 @@ export default function App() {
   const [isPending, setIsPending] = useState(false);
   const { width } = useWindowDimensions();
   const isCompact = width < 600;
+  const isTablet = width >= 720;
+  const safeTop = Platform.OS === 'android'
+    ? (RNStatusBar.currentHeight ?? 28) + 4
+    : 54;
 
   const [reduceMotion, setReduceMotion] = useState(true);
   const apiUrl = apiConfiguration.apiUrl;
   const [token, setToken] = useState<string | null>(null);
   const [sessionOrigin, setSessionOrigin] = useState<string | null>(null);
   const [me, setMe] = useState<User | null>(null);
-  const [activeMode, setActiveMode] = useState<AuthenticatedMode>('inspection');
+  const [activeMode, setActiveMode] = useState<AuthenticatedMode>('overview');
   const [inspectionStage, setInspectionStage] = useState<InspectionStage>('lot');
   const [lots, setLots] = useState<Lot[]>([]);
   const [marketRules, setMarketRules] = useState<MarketRule[]>([]);
@@ -307,6 +451,10 @@ export default function App() {
   const [lastInspection, setLastInspection] = useState<InspectionResponse | null>(null);
   const [lastReport, setLastReport] = useState<ReportResponse | null>(null);
   const [lastAnchor, setLastAnchor] = useState<AnchorResponse | null>(null);
+  const [reportAction, setReportAction] = useState<{
+    id: string;
+    kind: ReportActionKind;
+  } | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [error, setError] = useState<string | null>(apiConfiguration.error);
   const [success, setSuccess] = useState<string | null>(null);
@@ -348,6 +496,19 @@ export default function App() {
     runAction(async () => loadDashboard(token));
   }, [apiUrl, me, token]);
 
+  useEffect(() => {
+    if (
+      !token ||
+      !sessionOrigin ||
+      !selectedLotId ||
+      !['overview', 'health', 'evidence'].includes(activeMode)
+    ) {
+      return;
+    }
+
+    void loadLotTrace(selectedLotId, token, sessionOrigin);
+  }, [activeMode, selectedLotId, sessionOrigin, token]);
+
   function runAction(action: () => Promise<void>) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -375,6 +536,8 @@ export default function App() {
     setUsersLoading(false);
     setUsersNotice(null);
     setSelectedLotId('');
+    setActiveMode('overview');
+    setInspectionStage('lot');
     clearTraceState();
     resetLotArtifacts();
     void clearStoredSession(sessionOrigin ?? undefined);
@@ -565,20 +728,16 @@ export default function App() {
     if (lotId !== selectedLotId) {
       resetLotArtifacts();
       clearTraceState();
+      setInspectionStage('lot');
     }
     clearMessages();
     setSelectedLotId(lotId);
-    setInspectionStage('photo');
-    void loadLotTrace(lotId);
   }
 
   function handleModeChange(mode: AuthenticatedMode) {
     if (isPending) return;
     setShowCamera(false);
     setActiveMode(mode);
-    if (mode === 'evidence' && selectedLotId) {
-      void loadLotTrace(selectedLotId);
-    }
   }
 
   function clearSessionState() {
@@ -594,7 +753,7 @@ export default function App() {
     clearTraceState();
     resetLotArtifacts();
     setSelectedLotId('');
-    setActiveMode('inspection');
+    setActiveMode('overview');
     setInspectionStage('lot');
     setLoginForm((current) => ({ ...current, password: '' }));
   }
@@ -643,6 +802,8 @@ export default function App() {
         setToken(response.accessToken);
         setSessionOrigin(apiConfiguration.apiOrigin);
         setMe(response.user);
+        setActiveMode('overview');
+        setInspectionStage('lot');
         setLoginForm((current) => ({ ...current, password: '' }));
         await loadDashboard(response.accessToken, apiConfiguration.apiOrigin);
         setSuccess('Sesión iniciada. Credenciales guardadas en el almacén seguro.');
@@ -855,14 +1016,24 @@ export default function App() {
           if (!selectedLotId) {
             throw new Error('Selecciona un lote.');
           }
+          if (!selectedLotHasInspection) {
+            throw new Error('El lote necesita al menos una inspección antes de emitir un reporte.');
+          }
 
-          const report = await request<ReportResponse>(
+          const report = await request<CreatedReportResponse>(
             `/lots/${selectedLotId}/report`,
             token,
             'POST',
           );
 
-          setLastReport(report);
+          // The signed PDF URL returned on creation is intentionally not retained in state.
+          setLastReport({
+            id: report.id,
+            hash: report.hash,
+            qrData: report.qrData,
+            qrImageUrl: report.qrImageUrl,
+            publicReportUrl: report.publicReportUrl,
+          });
           setLastAnchor(null);
           setSuccess('Reporte creado. Se está registrando el anclaje configurado.');
 
@@ -887,6 +1058,88 @@ export default function App() {
           await loadLotTrace(selectedLotId, token);
       } catch (reportError) {
         handleError(reportError);
+      }
+    });
+  }
+
+  function handleOpenPublicReport(reportId: string, qrData: string) {
+    clearMessages();
+    runAction(async () => {
+      setReportAction({ id: reportId, kind: 'public' });
+      try {
+        await openExternalUrl(
+          publicReportUrlFromQrData(qrData),
+          'El reporte no contiene un enlace público HTTPS válido.',
+        );
+      } catch (openError) {
+        handleError(openError);
+      } finally {
+        setReportAction(null);
+      }
+    });
+  }
+
+  function handleOpenReportPdf(reportId: string) {
+    clearMessages();
+    runAction(async () => {
+      setReportAction({ id: reportId, kind: 'pdf' });
+      try {
+        if (!token) throw new Error('Debes iniciar sesión.');
+        const detail = await request<ReportDetail>(`/reports/${reportId}`, token);
+        await openExternalUrl(
+          detail.reportUrl,
+          detail.legacyUnverifiable
+            ? 'Este reporte heredado no tiene un PDF inmutable verificable.'
+            : 'No se pudo obtener un enlace temporal para el PDF.',
+        );
+      } catch (openError) {
+        handleError(openError);
+      } finally {
+        setReportAction(null);
+      }
+    });
+  }
+
+  function handleOpenExplorer(reportId: string, txUrl: string | null) {
+    clearMessages();
+    runAction(async () => {
+      setReportAction({ id: reportId, kind: 'explorer' });
+      try {
+        await openExternalUrl(txUrl, 'El anclaje no contiene un enlace de explorador válido.');
+      } catch (openError) {
+        handleError(openError);
+      } finally {
+        setReportAction(null);
+      }
+    });
+  }
+
+  function handleRetryAnchor(reportId: string) {
+    clearMessages();
+    runAction(async () => {
+      setReportAction({ id: reportId, kind: 'anchor' });
+      try {
+        if (!token || !selectedLotId) throw new Error('Debes iniciar sesión y seleccionar un lote.');
+        if (!canWrite) {
+          throw new Error('El rol Importador tiene acceso de consulta, no de escritura.');
+        }
+        const report = lotTrace?.reports.find((item) => item.id === reportId);
+        if (!report) throw new Error('El reporte ya no está disponible en el expediente cargado.');
+        if (report.supersededAt) throw new Error('Un reporte supersedido no puede anclarse.');
+        if (report.blockchainAnchor) throw new Error('El reporte ya tiene un anclaje asociado.');
+
+        const anchor = await request<AnchorResponse>(
+          `/reports/${reportId}/anchor`,
+          token,
+          'POST',
+        );
+        setLastAnchor(anchor);
+        setSuccess(`Anclaje registrado para el reporte existente. Método: ${anchor.method}.`);
+        await loadLotTrace(selectedLotId, token);
+      } catch (anchorError) {
+        handleError(anchorError);
+      } finally {
+        setReportAction(null);
       }
     });
   }
@@ -971,134 +1224,145 @@ export default function App() {
   const availableWorkers = selectedLot
     ? authorizedUsers.filter((user) => user.companyId === selectedLot.company.id && user.isActive)
     : [];
+  const selectedLotInspectionCount = selectedLot?._count?.inspections ??
+    (lotTrace?.id === selectedLotId ? lotTrace.inspections.length : 0);
+  const selectedLotHasInspection = selectedLotInspectionCount > 0;
   const stageIndex = inspectionStages.findIndex((stage) => stage.id === inspectionStage);
 
   function isStageEnabled(stage: InspectionStage) {
     const nextIndex = inspectionStages.findIndex((item) => item.id === stage);
-    if (nextIndex === 0) return true;
-    if (nextIndex === 1) return Boolean(selectedLot);
-    return Boolean(selectedLot && capturedPhotoUri);
+    return nextIndex <= stageIndex;
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="light" />
+    <View style={[styles.safeArea, { paddingTop: safeTop }]}>
+      <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
       <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={[styles.content, width >= 720 ? styles.contentTablet : null]}>
-            <AppHeader apiUrl={apiUrl} pendingCount={pendingCount} />
+        <View style={styles.appShell}>
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={[styles.content, width >= 720 ? styles.contentTablet : null]}>
+              <AppHeader apiUrl={apiUrl} pendingCount={pendingCount} />
 
-            {error || success ? (
-              <MotionPanel key={error ?? success} reduceMotion={reduceMotion}>
-                <View
-                  style={[styles.message, error ? styles.messageError : styles.messageSuccess]}
-                  accessibilityLiveRegion={error ? 'assertive' : 'polite'}
-                  accessibilityRole={error ? 'alert' : undefined}
-                >
-                  <Text style={styles.messageCode}>{error ? 'ATENCIÓN' : 'REGISTRO'}</Text>
-                  <Text style={styles.messageText}>{error ?? success}</Text>
-                </View>
-              </MotionPanel>
-            ) : null}
-
-            {!token || !me ? (
-              <View style={[styles.authLayout, isCompact ? styles.stackLayout : null]}>
-                <View style={styles.authPrimary}>
-                  <Card code="ACCESO" title="Ingreso de personal autorizado">
-                    <Text style={styles.bodyText}>
-                      Usa las credenciales asignadas por tu organización. La sesión se conserva en el
-                      almacén seguro del dispositivo.
-                    </Text>
-                    <FormField
-                      label="Correo electrónico"
-                      value={loginForm.email}
-                      onChangeText={(value) =>
-                        setLoginForm((current) => ({ ...current, email: value }))
-                      }
-                      autoCapitalize="none"
-                      keyboardType="email-address"
-                      textContentType="emailAddress"
-                      autoComplete="email"
-                      returnKeyType="next"
-                    />
-                    <FormField
-                      label="Contraseña"
-                      value={loginForm.password}
-                      onChangeText={(value) =>
-                        setLoginForm((current) => ({ ...current, password: value }))
-                      }
-                      secureTextEntry
-                      textContentType="password"
-                      autoComplete="current-password"
-                      returnKeyType="done"
-                      onSubmitEditing={handleAuth}
-                    />
-                    <ActionButton
-                      label="Iniciar sesión"
-                      onPress={handleAuth}
-                      isPending={isPending}
-                      disabled={!apiConfiguration.apiOrigin}
-                      reduceMotion={reduceMotion}
-                    />
-                    <View style={styles.adminNotice}>
-                      <Text style={styles.adminNoticeTitle}>ALTAS CONTROLADAS</Text>
-                      <Text style={styles.helpText}>
-                        Las cuentas son creadas por un administrador autorizado. Esta aplicación no
-                        registra usuarios ni solicita secretos de arranque.
-                      </Text>
-                    </View>
-                  </Card>
-                </View>
-
-                <View style={styles.authSecondary}>
-                  <Card
-                    code="ENTORNO"
-                    title={apiConfiguration.apiOrigin ? 'Conexión configurada' : 'Configuración requerida'}
+              {error || success ? (
+                <MotionPanel key={error ?? success} reduceMotion={reduceMotion}>
+                  <View
+                    style={[styles.message, error ? styles.messageError : styles.messageSuccess]}
+                    accessibilityLiveRegion={error ? 'assertive' : 'polite'}
+                    accessibilityRole={error ? 'alert' : undefined}
                   >
-                    <InfoRow
-                      label="URL base del API"
-                      value={apiUrl || 'EXPO_PUBLIC_API_URL no definida'}
-                      selectable={Boolean(apiUrl)}
-                    />
-                    <Text style={styles.helpText}>
-                      La URL se fija al compilar mediante EXPO_PUBLIC_API_URL. Una sesión nunca se
-                      reutiliza en un origen diferente.
-                    </Text>
-                  </Card>
-                </View>
-              </View>
-            ) : (
-              <>
-                <SessionBar
-                  me={me}
-                  pendingCount={pendingCount}
-                  onSync={handleSyncPending}
-                  onLogout={handleLogout}
-                  isPending={isPending}
-                  canWrite={canWrite}
-                  reduceMotion={reduceMotion}
-                />
+                    <Text style={styles.messageCode}>{error ? 'ATENCIÓN' : 'REGISTRO'}</Text>
+                    <Text style={styles.messageText}>{error ?? success}</Text>
+                  </View>
+                </MotionPanel>
+              ) : null}
 
-                <ModeNavigation
-                  activeMode={activeMode}
-                  onChange={handleModeChange}
-                  reduceMotion={reduceMotion}
-                />
-
-                <MotionPanel key={activeMode} reduceMotion={reduceMotion}>
-                  {activeMode === 'inspection' ? (
-                    <View style={styles.modeStack}>
-                      <ModeHeading
-                        eyebrow="OPERACIÓN DE CAMPO"
-                        title="Inspección de lote"
-                        description="Secuencia controlada: lote, evidencia fotográfica, hallazgos manuales y revisión."
+              {!token || !me ? (
+                <View style={[styles.authLayout, isCompact ? styles.stackLayout : null]}>
+                  <View style={styles.authPrimary}>
+                    <Card code="ACCESO" title="Ingreso de personal autorizado">
+                      <Text style={styles.bodyText}>
+                        Usa las credenciales asignadas por tu organización. La sesión se conserva en el
+                        almacén seguro del dispositivo.
+                      </Text>
+                      <FormField
+                        label="Correo electrónico"
+                        value={loginForm.email}
+                        onChangeText={(value) =>
+                          setLoginForm((current) => ({ ...current, email: value }))
+                        }
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        textContentType="emailAddress"
+                        autoComplete="email"
+                        returnKeyType="next"
                       />
+                      <FormField
+                        label="Contraseña"
+                        value={loginForm.password}
+                        onChangeText={(value) =>
+                          setLoginForm((current) => ({ ...current, password: value }))
+                        }
+                        secureTextEntry
+                        textContentType="password"
+                        autoComplete="current-password"
+                        returnKeyType="done"
+                        onSubmitEditing={handleAuth}
+                      />
+                      <ActionButton
+                        label="Iniciar sesión"
+                        onPress={handleAuth}
+                        isPending={isPending}
+                        disabled={!apiConfiguration.apiOrigin}
+                        reduceMotion={reduceMotion}
+                      />
+                      <View style={styles.adminNotice}>
+                        <Text style={styles.adminNoticeTitle}>Altas controladas</Text>
+                        <Text style={styles.helpText}>
+                          Las cuentas son creadas por un administrador autorizado. Esta aplicación no
+                          registra usuarios ni solicita secretos de arranque.
+                        </Text>
+                      </View>
+                    </Card>
+                  </View>
+
+                  <View style={styles.authSecondary}>
+                    <Card
+                      code="ENTORNO"
+                      title={apiConfiguration.apiOrigin ? 'Conexión configurada' : 'Configuración requerida'}
+                    >
+                      <InfoRow
+                        label="URL base del API"
+                        value={apiUrl || 'EXPO_PUBLIC_API_URL no definida'}
+                        selectable={Boolean(apiUrl)}
+                      />
+                      <Text style={styles.helpText}>
+                        La URL se fija al compilar mediante EXPO_PUBLIC_API_URL. Una sesión nunca se
+                        reutiliza en un origen diferente.
+                      </Text>
+                    </Card>
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <SessionBar
+                    me={me}
+                    pendingCount={pendingCount}
+                    onSync={handleSyncPending}
+                    onLogout={handleLogout}
+                    isPending={isPending}
+                    canWrite={canWrite}
+                    reduceMotion={reduceMotion}
+                  />
+
+                  <MotionPanel key={activeMode} reduceMotion={reduceMotion}>
+                    {activeMode === 'overview' ? (
+                      <OverviewView
+                        me={me}
+                        lots={lots}
+                        selectedLot={selectedLot}
+                        lotTrace={lotTrace}
+                        pendingCount={pendingCount}
+                        isTablet={isTablet}
+                        isPending={isPending}
+                        onSelectLot={handleSelectLot}
+                        onNavigate={handleModeChange}
+                      />
+                    ) : null}
+
+                    {activeMode === 'inspection' ? (
+                      <View style={styles.modeStack}>
+                        <ModeHeading
+                          eyebrow="OPERACIÓN DE CAMPO"
+                          title="Inspección de lote"
+                          description="Secuencia controlada: lote, evidencia fotográfica, hallazgos manuales y revisión."
+                        />
 
                       {!canWrite ? (
                         <ReadOnlyNotice />
@@ -1114,21 +1378,15 @@ export default function App() {
                       )}
 
                       {!canWrite || inspectionStage === 'lot' ? (
-                        <Card code="01 / LOTE" title="Selecciona el lote de trabajo">
-                          {lots.length === 0 ? (
-                            <Text style={styles.emptyText}>
-                              No hay lotes disponibles. Deben crearse desde el panel administrativo.
-                            </Text>
-                          ) : (
-                            lots.map((lot) => (
-                              <LotCard
-                                key={lot.id}
-                                lot={lot}
-                                selected={selectedLotId === lot.id}
-                                onPress={() => handleSelectLot(lot.id)}
-                              />
-                            ))
-                          )}
+                        <ActiveLotPicker
+                          code="01 / LOTE"
+                          title="Selecciona el lote de trabajo"
+                          lots={lots}
+                          selectedLotId={selectedLotId}
+                          onSelect={handleSelectLot}
+                          isTablet={isTablet}
+                          emptyMessage="No hay lotes disponibles. Deben crearse desde el panel administrativo."
+                        >
                           {canWrite && selectedLot ? (
                             <ActionButton
                               label="Continuar a captura"
@@ -1136,7 +1394,7 @@ export default function App() {
                               reduceMotion={reduceMotion}
                             />
                           ) : null}
-                        </Card>
+                        </ActiveLotPicker>
                       ) : null}
 
                       {canWrite && inspectionStage === 'photo' ? (
@@ -1190,7 +1448,7 @@ export default function App() {
                               />
                               <View style={styles.confirmationRow}>
                                 <View style={styles.confirmationMark} />
-                                <Text style={styles.confirmationText}>CAPTURA LOCAL LISTA PARA CONFIRMACIÓN</Text>
+                                <Text style={styles.confirmationText}>Captura local lista para confirmación</Text>
                               </View>
                               <ActionButton
                                 label="Confirmar foto y continuar"
@@ -1422,6 +1680,15 @@ export default function App() {
                         title="Registro sanitario"
                         description="Vincula las condiciones del operario con el lote activo."
                       />
+                      <ActiveLotPicker
+                        code="SAN / LOTE"
+                        title="Lote vinculado al control"
+                        lots={lots}
+                        selectedLotId={selectedLotId}
+                        onSelect={handleSelectLot}
+                        isTablet={isTablet}
+                        emptyMessage="No hay lotes disponibles para vincular al control sanitario."
+                      />
                       {!canWrite ? (
                         <ReadOnlyNotice />
                       ) : (
@@ -1539,44 +1806,19 @@ export default function App() {
                     <View style={styles.modeStack}>
                       <ModeHeading
                         eyebrow="EXPEDIENTE DEL LOTE"
-                        title="Evidencia y reporte"
+                        title="Expediente verificable"
                         description="Consulta criterios, resultados y comprobantes sin confundir observación manual con validación."
                       />
-                      <Card code="LOTE / TRAZA" title="Selecciona el expediente">
-                        {lots.length === 0 ? (
-                          <Text style={styles.emptyText}>No hay lotes disponibles para consulta.</Text>
-                        ) : (
-                          lots.map((lot) => (
-                            <LotCard
-                              key={lot.id}
-                              lot={lot}
-                              selected={selectedLotId === lot.id}
-                              onPress={() => handleSelectLot(lot.id)}
-                            />
-                          ))
-                        )}
-                      </Card>
-                      <Card code="MERCADOS" title="Criterios configurados">
-                        {marketRules.length === 0 ? (
-                          <Text style={styles.emptyText}>No hay reglas de mercado disponibles.</Text>
-                        ) : (
-                          marketRules.map((rule) => (
-                            <View key={rule.id} style={styles.marketRow}>
-                              <View style={styles.marketCopy}>
-                                <Text style={styles.marketLabel}>{rule.market}</Text>
-                                <Text style={styles.marketName}>{rule.name}</Text>
-                              </View>
-                              <Text style={styles.marketValue}>
-                                {rule.maxMetabisulfitePpm ?? 'N/D'} ppm
-                              </Text>
-                            </View>
-                          ))
-                        )}
-                        <Text style={styles.helpText}>
-                          Estos valores reflejan la configuración recibida del servidor; no constituyen
-                          por sí solos verificación regulatoria ni analítica.
-                        </Text>
-                      </Card>
+                      <ActiveLotPicker
+                        code="LOTE / TRAZA"
+                        title="Selecciona el expediente"
+                        lots={lots}
+                        selectedLotId={selectedLotId}
+                        onSelect={handleSelectLot}
+                        isTablet={isTablet}
+                        emptyMessage="No hay lotes disponibles para consulta."
+                      />
+                      <MarketRulesPanel rules={marketRules} isTablet={isTablet} />
 
                       {lastInspection ? <InspectionResult inspection={lastInspection} /> : null}
 
@@ -1603,6 +1845,15 @@ export default function App() {
                         <LotTraceView
                           trace={lotTrace}
                           structuredEvidenceNotice={structuredEvidenceNotice}
+                          isTablet={isTablet}
+                          canWrite={canWrite}
+                          isPending={isPending}
+                          reduceMotion={reduceMotion}
+                          reportAction={reportAction}
+                          onOpenPublicReport={handleOpenPublicReport}
+                          onOpenReportPdf={handleOpenReportPdf}
+                          onOpenExplorer={handleOpenExplorer}
+                          onRetryAnchor={handleRetryAnchor}
                         />
                       ) : null}
 
@@ -1613,6 +1864,7 @@ export default function App() {
                             label="Generar reporte del lote"
                             onPress={handleGenerateReport}
                             isPending={isPending}
+                            disabled={!selectedLot || !selectedLotHasInspection}
                             reduceMotion={reduceMotion}
                           />
                         ) : (
@@ -1620,6 +1872,13 @@ export default function App() {
                             Tu rol permite consultar evidencia, pero no generar nuevos reportes.
                           </Text>
                         )}
+                        {canWrite && selectedLot && !selectedLotHasInspection ? (
+                          <View style={styles.inlineWarning}>
+                            <Text style={styles.warningText} selectable>
+                              Generación deshabilitada: este lote todavía no tiene inspecciones.
+                            </Text>
+                          </View>
+                        ) : null}
                       </Card>
 
                       {lastReport ? (
@@ -1632,6 +1891,29 @@ export default function App() {
                               value={lastReport.publicReportUrl ?? 'No disponible'}
                               selectable
                             />
+                            <View style={styles.reportActionRow}>
+                              <View style={styles.reportActionButton}>
+                                <ActionButton
+                                  label="Abrir reporte público"
+                                  onPress={() => handleOpenPublicReport(lastReport.id, lastReport.qrData)}
+                                  isPending={reportAction?.id === lastReport.id && reportAction.kind === 'public'}
+                                  disabled={!publicReportUrlFromQrData(lastReport.qrData)}
+                                  variant="secondary"
+                                  compact
+                                  reduceMotion={reduceMotion}
+                                />
+                              </View>
+                              <View style={styles.reportActionButton}>
+                                <ActionButton
+                                  label="Abrir PDF"
+                                  onPress={() => handleOpenReportPdf(lastReport.id)}
+                                  isPending={reportAction?.id === lastReport.id && reportAction.kind === 'pdf'}
+                                  variant="secondary"
+                                  compact
+                                  reduceMotion={reduceMotion}
+                                />
+                              </View>
+                            </View>
                             {lastReport.qrImageUrl ? (
                               <View style={styles.qrFrame}>
                                 <Image
@@ -1640,7 +1922,7 @@ export default function App() {
                                   accessibilityRole="image"
                                   accessibilityLabel="Código QR del reporte público"
                                 />
-                                <Text style={styles.qrCaption}>ENLACE PÚBLICO DEL SNAPSHOT</Text>
+                                <Text style={styles.qrCaption}>Enlace público del snapshot</Text>
                               </View>
                             ) : null}
                           </Card>
@@ -1659,7 +1941,17 @@ export default function App() {
                               mono
                             />
                             {lastAnchor.txUrl ? (
-                              <InfoRow label="Explorador" value={lastAnchor.txUrl} selectable />
+                              <>
+                                <InfoRow label="Explorador" value={lastAnchor.txUrl} selectable />
+                                <ActionButton
+                                  label="Abrir explorador"
+                                  onPress={() => handleOpenExplorer(lastReport?.id ?? lastAnchor.id, lastAnchor.txUrl)}
+                                  isPending={reportAction?.kind === 'explorer'}
+                                  variant="secondary"
+                                  compact
+                                  reduceMotion={reduceMotion}
+                                />
+                              </>
                             ) : null}
                           </Card>
                         </MotionPanel>
@@ -1671,17 +1963,35 @@ export default function App() {
             )}
 
             <View style={styles.footer}>
-              <Text style={styles.footerMark}>PRISTINO / INSTRUMENTO DE CAMPO</Text>
+              <Text style={styles.footerMark}>Pristino / Instrumento de campo</Text>
               <Text style={styles.footerText}>La evidencia manual permanece identificada como no verificada.</Text>
             </View>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        {token && me ? (
+          <ModeNavigation
+            activeMode={activeMode}
+            onChange={handleModeChange}
+            reduceMotion={reduceMotion}
+          />
+        ) : null}
+      </View>
+    </KeyboardAvoidingView>
+  </View>
   );
 }
 
 function AppHeader({ apiUrl, pendingCount }: { apiUrl: string; pendingCount: number }) {
+  const { colors, mode, styles, toggleTheme } = useTheme();
+  let hostname = 'API no configurada';
+  let isSecure = false;
+  try {
+    const endpoint = new URL(apiUrl);
+    hostname = endpoint.host;
+    isSecure = endpoint.protocol === 'https:';
+  } catch {}
+  const themeLabel = mode === 'light' ? 'Tema oscuro' : 'Tema claro';
+
   return (
     <View style={styles.header}>
       <View style={styles.headerTop}>
@@ -1689,22 +1999,44 @@ function AppHeader({ apiUrl, pendingCount }: { apiUrl: string; pendingCount: num
           <Text style={styles.sealText}>PR</Text>
         </View>
         <View style={styles.headerCopy}>
-          <Text style={styles.kicker}>CONTROL DE INSPECCIÓN / CAMPO</Text>
           <Text style={styles.title}>Pristino</Text>
-          <Text style={styles.subtitle}>Manifiesto sanitario de camarón</Text>
+          <Text style={styles.subtitle}>Trazabilidad sanitaria y operación de campo</Text>
         </View>
+        <Pressable
+          style={({ pressed }) => [
+            styles.themeToggle,
+            pressed ? styles.themeTogglePressed : null,
+          ]}
+          onPress={toggleTheme}
+          accessibilityRole="switch"
+          accessibilityLabel={themeLabel}
+          accessibilityState={{ checked: mode === 'dark' }}
+        >
+          <Text style={styles.themeToggleText}>{themeLabel}</Text>
+        </Pressable>
       </View>
-      <View style={styles.manifestRule} />
       <View style={styles.environmentBar}>
         <View style={styles.environmentCell}>
-          <Text style={styles.environmentLabel}>ENTORNO ACTIVO</Text>
-          <Text style={styles.environmentValue} selectable>
-            {apiUrl || 'NO CONFIGURADO'}
-          </Text>
+          <View
+            style={[
+              styles.connectionDot,
+              { backgroundColor: apiUrl ? (isSecure ? colors.trafficGreen : colors.trafficYellow) : colors.trafficRed },
+            ]}
+          />
+          <View style={styles.connectionCopy}>
+            <Text style={styles.connectionTitle}>
+              {apiUrl ? (isSecure ? 'Conexión segura desplegada' : 'Conexión configurada') : 'Configuración pendiente'}
+            </Text>
+            <Text style={styles.environmentValue} selectable numberOfLines={1}>
+              {hostname}
+            </Text>
+          </View>
         </View>
         <View style={styles.queueCell}>
-          <Text style={styles.environmentLabel}>COLA LOCAL</Text>
-          <Text style={styles.queueValue}>{String(pendingCount).padStart(2, '0')}</Text>
+          <Text style={styles.environmentLabel}>Cola local</Text>
+          <Text style={styles.queueValue}>
+            {pendingCount === 1 ? '1 pendiente' : `${pendingCount} pendientes`}
+          </Text>
         </View>
       </View>
     </View>
@@ -1728,8 +2060,9 @@ function SessionBar({
   canWrite: boolean;
   reduceMotion: boolean;
 }) {
+  const { styles } = useTheme();
   return (
-    <Card code={`SESIÓN / ${me.role}`} title={me.name} compact>
+    <Card code={`SESIÓN / ${formatRole(me.role).toUpperCase()}`} title={me.name} compact>
       <View style={styles.sessionMeta}>
         <View style={styles.sessionIdentity}>
           <Text style={styles.sessionCompany}>{me.company?.name ?? 'Sin empresa asignada'}</Text>
@@ -1761,6 +2094,13 @@ function SessionBar({
   );
 }
 
+const modeIcons: Record<AuthenticatedMode, string> = {
+  overview: '◉',
+  inspection: '◇',
+  health: '♥',
+  evidence: '▣',
+};
+
 function ModeNavigation({
   activeMode,
   onChange,
@@ -1770,30 +2110,40 @@ function ModeNavigation({
   onChange: (mode: AuthenticatedMode) => void;
   reduceMotion: boolean;
 }) {
-  const modes: Array<{ id: AuthenticatedMode; code: string; label: string }> = [
-    { id: 'inspection', code: '01', label: 'Inspección' },
-    { id: 'health', code: '02', label: 'Sanidad' },
-    { id: 'evidence', code: '03', label: 'Evidencia' },
+  const { colors, styles } = useTheme();
+  const modes: Array<{ id: AuthenticatedMode; label: string }> = [
+    { id: 'overview', label: 'Resumen' },
+    { id: 'inspection', label: 'Inspección' },
+    { id: 'health', label: 'Sanidad' },
+    { id: 'evidence', label: 'Expediente' },
   ];
 
   return (
     <View style={styles.modeNavigation} accessibilityRole="tablist">
-      {modes.map((mode) => (
-        <ScalePressable
-          key={mode.id}
-          style={[styles.modeButton, activeMode === mode.id ? styles.modeButtonActive : null]}
-          onPress={() => onChange(mode.id)}
-          reduceMotion={reduceMotion}
-          accessibilityRole="tab"
-          accessibilityLabel={mode.label}
-          accessibilityState={{ selected: activeMode === mode.id }}
-        >
-          <Text style={styles.modeCode}>{mode.code}</Text>
-          <Text style={[styles.modeLabel, activeMode === mode.id ? styles.modeLabelActive : null]}>
-            {mode.label}
-          </Text>
-        </ScalePressable>
-      ))}
+      {modes.map((mode) => {
+        const active = activeMode === mode.id;
+        return (
+          <ScalePressable
+            key={mode.id}
+            style={[styles.modeButton, active ? styles.modeButtonActive : null]}
+            onPress={() => onChange(mode.id)}
+            reduceMotion={reduceMotion}
+            accessibilityRole="tab"
+            accessibilityLabel={mode.label}
+            accessibilityState={{ selected: active }}
+          >
+            <Text style={[styles.modeIcon, active ? { color: colors.coral } : null]}>
+              {modeIcons[mode.id]}
+            </Text>
+            <Text
+              style={[styles.modeLabel, active ? styles.modeLabelActive : null]}
+              numberOfLines={1}
+            >
+              {mode.label}
+            </Text>
+          </ScalePressable>
+        );
+      })}
     </View>
   );
 }
@@ -1809,6 +2159,7 @@ function WorkflowRail({
   isStageEnabled: (stage: InspectionStage) => boolean;
   onChange: (stage: InspectionStage) => void;
 }) {
+  const { styles } = useTheme();
   return (
     <View style={styles.workflowRail} accessibilityLabel={`Paso ${activeIndex + 1} de 4`}>
       {inspectionStages.map((stage, index) => {
@@ -1851,11 +2202,319 @@ function ModeHeading({
   title: string;
   description: string;
 }) {
+  const { styles } = useTheme();
   return (
     <View style={styles.modeHeading}>
       <Text style={styles.kicker}>{eyebrow}</Text>
       <Text style={styles.modeTitle} accessibilityRole="header">{title}</Text>
       <Text style={styles.modeDescription}>{description}</Text>
+    </View>
+  );
+}
+
+function OverviewView({
+  me,
+  lots,
+  selectedLot,
+  lotTrace,
+  pendingCount,
+  isTablet,
+  isPending,
+  onSelectLot,
+  onNavigate,
+}: {
+  me: User;
+  lots: Lot[];
+  selectedLot: Lot | null;
+  lotTrace: LotTrace | null;
+  pendingCount: number;
+  isTablet: boolean;
+  isPending: boolean;
+  onSelectLot: (lotId: string) => void;
+  onNavigate: (mode: AuthenticatedMode) => void;
+}) {
+  const { styles } = useTheme();
+  const totals = lots.reduce(
+    (current, lot) => ({
+      inspections: current.inspections + (lot._count?.inspections ?? 0),
+      reports: current.reports + (lot._count?.reports ?? 0),
+      photos: current.photos + (lot._count?.photos ?? 0),
+    }),
+    { inspections: 0, reports: 0, photos: 0 },
+  );
+  const activeRedAlerts =
+    lotTrace && lotTrace.id === selectedLot?.id
+      ? lotTrace.lotMarketStatuses.filter((status) => status.trafficLight === 'RED').length
+      : 0;
+
+  return (
+    <View style={styles.modeStack}>
+      <View style={[styles.overviewHero, isTablet ? styles.overviewHeroTablet : null]}>
+        <View style={styles.overviewHeroCopy}>
+          <Text style={styles.kicker}>MANIFIESTO OPERATIVO / SESIÓN ACTIVA</Text>
+          <Text style={styles.overviewTitle} accessibilityRole="header">
+            Control de embarque, {me.name.split(' ')[0]}.
+          </Text>
+          <Text style={styles.modeDescription} selectable>
+            Lectura consolidada de custodia, inspecciones y documentos para
+            {me.company?.name ? ` ${me.company.name}` : ' el ámbito multiempresa autorizado'}.
+          </Text>
+        </View>
+        <View style={styles.custodyStamp}>
+          <Text style={styles.cardCode}>ÁMBITO DE CUSTODIA</Text>
+          <Text style={styles.custodyCompany} selectable>
+            {me.company?.name ?? 'Acceso multiempresa'}
+          </Text>
+          {me.company?.taxId ? (
+            <Text style={styles.custodyMeta} selectable>RUC {me.company.taxId}</Text>
+          ) : null}
+          <StatusBadge
+            label={`${formatRole(me.role)} / ${me.isActive ? 'Activo' : 'Inactivo'}`}
+            tone={me.isActive ? 'green' : 'red'}
+          />
+        </View>
+      </View>
+
+      <View style={[styles.metricGrid, isTablet ? styles.metricGridTablet : null]} accessibilityLabel="Resumen de registros">
+        <MetricCard label="Lotes totales" value={lots.length} isTablet={isTablet} />
+        <MetricCard label="Inspecciones" value={totals.inspections} isTablet={isTablet} />
+        <MetricCard label="Reportes" value={totals.reports} isTablet={isTablet} />
+        <MetricCard label="Fotografías" value={totals.photos} isTablet={isTablet} />
+        <MetricCard
+          label="Alertas rojas / lote activo"
+          value={activeRedAlerts}
+          isTablet={isTablet}
+          tone={activeRedAlerts > 0 ? 'red' : 'neutral'}
+        />
+        <MetricCard
+          label="Cola local"
+          value={pendingCount}
+          isTablet={isTablet}
+          tone={pendingCount > 0 ? 'yellow' : 'neutral'}
+        />
+      </View>
+
+      <Card code="LOTE ACTIVO" title={selectedLot?.batchCode ?? 'Sin selección'}>
+        {selectedLot ? (
+          <View style={[styles.activeLotSummary, isTablet ? styles.activeLotSummaryTablet : null]}>
+            <View style={styles.activeLotPrimary}>
+              <Text style={styles.activeLotCompany} selectable>{selectedLot.company.name}</Text>
+              <Text style={styles.activeLotSpecies} selectable>{formatSpecies(selectedLot.species)}</Text>
+              <StatusBadge label={formatLotStatus(selectedLot.status)} tone={lotStatusTone(selectedLot.status)} />
+            </View>
+            <View style={styles.activeLotFacts}>
+              <InfoRow label="Peso" value={`${selectedLot.weightKg.toLocaleString('es-EC')} kg`} />
+              <InfoRow label="Origen" value={selectedLot.originFarm ?? 'No registrado'} />
+              <InfoRow label="Destino" value={selectedLot.destinationPort ?? 'No asignado'} />
+            </View>
+          </View>
+        ) : (
+          <Text style={styles.emptyText}>Selecciona un lote reciente para fijar el contexto operativo.</Text>
+        )}
+      </Card>
+
+      <ActiveLotPicker
+        code="ACTIVIDAD RECIENTE"
+        title="Lotes recientes"
+        lots={lots}
+        selectedLotId={selectedLot?.id ?? ''}
+        onSelect={onSelectLot}
+        isTablet={isTablet}
+        limit={3}
+        emptyMessage="No hay lotes visibles en este ámbito."
+      />
+
+      <Card code="ATAJOS" title="Continuar operación">
+        <View style={[styles.quickActionGrid, isTablet ? styles.quickActionGridTablet : null]}>
+          <QuickAction
+            code="02"
+            title="Inspección"
+            description="Captura foto y hallazgos manuales."
+            onPress={() => onNavigate('inspection')}
+            disabled={isPending}
+          />
+          <QuickAction
+            code="03"
+            title="Sanidad"
+            description="Vincula la aptitud del operario."
+            onPress={() => onNavigate('health')}
+            disabled={isPending}
+          />
+          <QuickAction
+            code="04"
+            title="Expediente"
+            description="Revisa evidencia, reportes y anclajes."
+            onPress={() => onNavigate('evidence')}
+            disabled={isPending}
+          />
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  isTablet,
+  tone = 'neutral',
+}: {
+  label: string;
+  value: number;
+  isTablet: boolean;
+  tone?: StatusTone;
+}) {
+  const { colors, styles } = useTheme();
+  return (
+    <View style={[styles.metricCard, isTablet ? styles.metricCardTablet : null]}>
+      <View style={[styles.metricMarker, { backgroundColor: statusToneColor(colors, tone) }]} />
+      <Text style={styles.metricLabel}>{label}</Text>
+      <Text style={styles.metricValue} selectable>{value.toLocaleString('es-EC')}</Text>
+    </View>
+  );
+}
+
+function QuickAction({
+  code,
+  title,
+  description,
+  onPress,
+  disabled,
+}: {
+  code: string;
+  title: string;
+  description: string;
+  onPress: () => void;
+  disabled: boolean;
+}) {
+  const { styles } = useTheme();
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        styles.quickAction,
+        pressed ? styles.lotCardPressed : null,
+        disabled ? styles.buttonDisabled : null,
+      ]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={`Abrir ${title}`}
+      accessibilityState={{ disabled }}
+    >
+      <Text style={styles.quickActionCode}>{code}</Text>
+      <Text style={styles.quickActionTitle}>{title}</Text>
+      <Text style={styles.quickActionDescription}>{description}</Text>
+      <Text style={styles.quickActionLink}>Abrir sección</Text>
+    </Pressable>
+  );
+}
+
+function ActiveLotPicker({
+  code,
+  title,
+  lots,
+  selectedLotId,
+  onSelect,
+  isTablet,
+  emptyMessage,
+  limit,
+  children,
+}: {
+  code: string;
+  title: string;
+  lots: Lot[];
+  selectedLotId: string;
+  onSelect: (lotId: string) => void;
+  isTablet: boolean;
+  emptyMessage: string;
+  limit?: number;
+  children?: React.ReactNode;
+}) {
+  const { styles } = useTheme();
+  const selectedLot = lots.find((lot) => lot.id === selectedLotId) ?? null;
+  const visibleLots = typeof limit === 'number' ? lots.slice(0, limit) : lots;
+
+  return (
+    <Card code={code} title={title}>
+      <SelectedLotStrip lot={selectedLot} />
+      {visibleLots.length === 0 ? (
+        <Text style={styles.emptyText}>{emptyMessage}</Text>
+      ) : (
+        <View style={[styles.lotPickerGrid, isTablet ? styles.lotPickerGridTablet : null]} accessibilityRole="radiogroup">
+          {visibleLots.map((lot) => (
+            <View key={lot.id} style={isTablet ? styles.lotPickerItemTablet : styles.lotPickerItem}>
+              <LotCard
+                lot={lot}
+                selected={selectedLotId === lot.id}
+                onPress={() => onSelect(lot.id)}
+              />
+            </View>
+          ))}
+        </View>
+      )}
+      {children}
+    </Card>
+  );
+}
+
+function MarketRulesPanel({ rules, isTablet }: { rules: MarketRule[]; isTablet: boolean }) {
+  const { styles } = useTheme();
+  return (
+    <Card code="MERCADOS" title="Criterios y procedencia regulatoria">
+      {rules.length === 0 ? (
+        <Text style={styles.emptyText}>No hay reglas de mercado disponibles.</Text>
+      ) : (
+        <View style={[styles.marketGrid, isTablet ? styles.marketGridTablet : null]}>
+          {rules.map((rule) => (
+            <View key={rule.id} style={[styles.marketRuleCard, isTablet ? styles.marketRuleCardTablet : null]}>
+              <View style={styles.marketRuleHeading}>
+                <View style={styles.marketCopy}>
+                  <Text style={styles.marketLabel} selectable>{formatMarket(rule.market)}</Text>
+                  <Text style={styles.marketName} selectable>{rule.name}</Text>
+                </View>
+                <StatusBadge
+                  label={formatApprovalStatus(rule.approvalStatus)}
+                  tone={rule.approvalStatus === 'APPROVED' ? 'green' : 'yellow'}
+                />
+              </View>
+              <View style={styles.badgeRow}>
+                <StatusBadge label={rule.isActive ? 'Activa' : 'Inactiva'} tone={rule.isActive ? 'green' : 'neutral'} />
+                <StatusBadge label={rule.wssvRequired ? 'WSSV requerido' : 'WSSV no requerido'} tone="neutral" />
+              </View>
+              <InfoRow label="Máximo metabisulfito" value={rule.maxMetabisulfitePpm === null ? 'No definido' : `${rule.maxMetabisulfitePpm} ppm`} />
+              <InfoRow label="Tolerancia WSSV" value={formatWssvTolerance(rule.wssvTolerance)} />
+              <InfoRow label="Versión regulatoria" value={formatRegulatoryVersion(rule.regulatoryVersion)} mono />
+              <InfoRow label="Vigencia" value={formatDateOnly(rule.effectiveAt)} />
+              <InfoRow label="Fuente" value={rule.sourceUrl ?? 'Fuente oficial no registrada'} />
+              {rule.notes ? <Text style={styles.marketNotes} selectable>{rule.notes}</Text> : null}
+            </View>
+          ))}
+        </View>
+      )}
+      <Text style={styles.helpText}>
+        Una regla no aprobada, sin fuente o con versión predeterminada no constituye verificación regulatoria.
+      </Text>
+    </Card>
+  );
+}
+
+function StatusBadge({ label, tone = 'neutral' }: { label: string; tone?: StatusTone }) {
+  const { colors, styles } = useTheme();
+  const color = statusToneColor(colors, tone);
+  return (
+    <View style={[styles.statusBadge, { borderColor: color, backgroundColor: `${color}18` }]}>
+      <View style={[styles.statusDot, { backgroundColor: color }]} />
+      <Text style={[styles.statusBadgeText, { color }]} selectable>{label}</Text>
+    </View>
+  );
+}
+
+function FactTile({ label, value, isTablet }: { label: string; value: string; isTablet: boolean }) {
+  const { styles } = useTheme();
+  return (
+    <View style={[styles.factTile, isTablet ? styles.factTileTablet : null]}>
+      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={styles.factValue} selectable>{value}</Text>
     </View>
   );
 }
@@ -1871,6 +2530,7 @@ function Card({
   children: React.ReactNode;
   compact?: boolean;
 }) {
+  const { styles } = useTheme();
   return (
     <View style={[styles.card, compact ? styles.cardCompact : null]}>
       <View style={styles.cardHeading}>
@@ -1908,6 +2568,7 @@ function FormField({
   onSubmitEditing?: () => void;
   multiline?: boolean;
 }) {
+  const { colors, styles } = useTheme();
   return (
     <View style={styles.fieldGroup}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -1943,6 +2604,7 @@ function SwitchField({
   value: boolean;
   onValueChange: (value: boolean) => void;
 }) {
+  const { colors, styles } = useTheme();
   return (
     <View style={styles.switchRow}>
       <View style={styles.switchCopy}>
@@ -1952,8 +2614,8 @@ function SwitchField({
       <Switch
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: colors.lineStrong, true: colors.kelpDeep }}
-        thumbColor={value ? colors.salt : colors.saltMuted}
+        trackColor={{ false: colors.lineStrong, true: colors.coral }}
+        thumbColor={value ? colors.ink : colors.saltMuted}
         ios_backgroundColor={colors.lineStrong}
         accessibilityLabel={label}
         accessibilityState={{ checked: value }}
@@ -1973,6 +2635,7 @@ function WorkerSelector({
   selectedId: string;
   onSelect: (userId: string) => void;
 }) {
+  const { colors, styles } = useTheme();
   return (
     <View style={styles.fieldGroup}>
       <Text style={styles.fieldLabel}>Operario autorizado</Text>
@@ -2027,6 +2690,7 @@ function DeclarationField({
   trueDisabled?: boolean;
   onValueChange: (value: boolean) => void;
 }) {
+  const { styles } = useTheme();
   return (
     <View style={styles.declarationField}>
       <Text style={styles.switchLabel}>{label}</Text>
@@ -2144,6 +2808,7 @@ function ActionButton({
   reduceMotion: boolean;
   accessibilityState?: { expanded?: boolean };
 }) {
+  const { colors, styles } = useTheme();
   const isDisabled = disabled || isPending;
   return (
     <ScalePressable
@@ -2227,6 +2892,7 @@ function LotCard({
   selected: boolean;
   onPress: () => void;
 }) {
+  const { styles } = useTheme();
   return (
     <Pressable
       style={({ pressed }) => [
@@ -2236,38 +2902,45 @@ function LotCard({
       ]}
       onPress={onPress}
       accessibilityRole="radio"
-      accessibilityLabel={`Lote ${lot.batchCode}, ${lot.company.name}, ${lot.weightKg} kilogramos, ${lot.status}`}
+      accessibilityLabel={`Lote ${lot.batchCode}, ${lot.company.name}, ${lot.weightKg} kilogramos, ${formatLotStatus(lot.status)}`}
       accessibilityState={{ selected }}
     >
       <View style={styles.lotHeader}>
-        <Text style={styles.lotTitle}>{lot.batchCode}</Text>
+        <Text style={styles.lotTitle} selectable>{lot.batchCode}</Text>
         <View style={[styles.selectionBox, selected ? styles.selectionBoxActive : null]}>
-          <Text style={styles.selectionBoxText}>{selected ? 'ACTIVO' : 'ELEGIR'}</Text>
+          <Text style={styles.selectionBoxText}>{selected ? 'Activo' : 'Elegir'}</Text>
         </View>
       </View>
-      <Text style={styles.lotCompany}>{lot.company.name}</Text>
+      <Text style={styles.lotCompany} selectable>{lot.company.name}</Text>
       <View style={styles.lotDataRow}>
-        <Text style={styles.lotMeta}>{lot.weightKg.toLocaleString('es-EC')} KG</Text>
-        <Text style={styles.lotMeta}>{lot.species}</Text>
-        <Text style={styles.lotMeta}>{lot.status}</Text>
+        <Text style={styles.lotMeta} selectable>{lot.weightKg.toLocaleString('es-EC')} KG</Text>
+        <Text style={styles.lotMeta} selectable>{formatSpecies(lot.species)}</Text>
+        <Text style={styles.lotMeta} selectable>{formatLotStatus(lot.status)}</Text>
+      </View>
+      <View style={styles.lotCountRow}>
+        <Text style={styles.lotCount} selectable>{lot._count?.inspections ?? 0} inspecciones</Text>
+        <Text style={styles.lotCount} selectable>{lot._count?.reports ?? 0} reportes</Text>
+        <Text style={styles.lotCount} selectable>{lot._count?.photos ?? 0} fotos</Text>
       </View>
       {lot.destinationPort ? (
-        <Text style={styles.destination}>DESTINO / {lot.destinationPort}</Text>
+        <Text style={styles.destination} selectable>Destino / {lot.destinationPort}</Text>
       ) : null}
     </Pressable>
   );
 }
 
 function SelectedLotStrip({ lot }: { lot: Lot | null }) {
+  const { styles } = useTheme();
   return (
     <View style={styles.selectedLotStrip}>
-      <Text style={styles.selectedLotLabel}>LOTE ACTIVO</Text>
-      <Text style={styles.selectedLotValue}>{lot?.batchCode ?? 'NO SELECCIONADO'}</Text>
+      <Text style={styles.selectedLotLabel}>Lote activo</Text>
+      <Text style={styles.selectedLotValue} selectable>{lot?.batchCode ?? 'No seleccionado'}</Text>
     </View>
   );
 }
 
 function EvidenceNotice({ inferenceReason }: { inferenceReason?: string }) {
+  const { styles } = useTheme();
   return (
     <View style={styles.evidenceNotice}>
       <Text style={styles.evidenceNoticeTitle}>FUENTE / MANUAL NO VERIFICADA</Text>
@@ -2280,6 +2953,7 @@ function EvidenceNotice({ inferenceReason }: { inferenceReason?: string }) {
 }
 
 function ReadOnlyNotice() {
+  const { styles } = useTheme();
   return (
     <View style={styles.readOnlyNotice}>
       <Text style={styles.readOnlyCode}>MODO CONSULTA / IMPORTADOR</Text>
@@ -2293,6 +2967,7 @@ function ReadOnlyNotice() {
 }
 
 function ManifestTable({ rows }: { rows: Array<[string, string]> }) {
+  const { styles } = useTheme();
   return (
     <View style={styles.manifestTable}>
       {rows.map(([label, value]) => (
@@ -2308,10 +2983,29 @@ function ManifestTable({ rows }: { rows: Array<[string, string]> }) {
 function LotTraceView({
   trace,
   structuredEvidenceNotice,
+  isTablet,
+  canWrite,
+  isPending,
+  reduceMotion,
+  reportAction,
+  onOpenPublicReport,
+  onOpenReportPdf,
+  onOpenExplorer,
+  onRetryAnchor,
 }: {
   trace: LotTrace;
   structuredEvidenceNotice: string | null;
+  isTablet: boolean;
+  canWrite: boolean;
+  isPending: boolean;
+  reduceMotion: boolean;
+  reportAction: { id: string; kind: ReportActionKind } | null;
+  onOpenPublicReport: (reportId: string, qrData: string) => void;
+  onOpenReportPdf: (reportId: string) => void;
+  onOpenExplorer: (reportId: string, txUrl: string | null) => void;
+  onRetryAnchor: (reportId: string) => void;
 }) {
+  const { colors, styles } = useTheme();
   const laboratoryEvidence = trace.inspections.flatMap((inspection) =>
     inspection.laboratoryEvidence
       ? [{ inspectionId: inspection.id, evidence: inspection.laboratoryEvidence }]
@@ -2320,15 +3014,43 @@ function LotTraceView({
 
   return (
     <>
+      <Card code="FICHA / LOTE" title={`${trace.batchCode} / ${trace.company.name}`}>
+        <Text style={styles.helpText}>
+          Vista operativa en vivo. Cada reporte conserva por separado su snapshot inmutable.
+        </Text>
+        <View style={[styles.factGrid, isTablet ? styles.factGridTablet : null]}>
+          <FactTile label="Empresa" value={`${trace.company.name} / RUC ${trace.company.taxId}`} isTablet={isTablet} />
+          <FactTile label="Especie" value={formatSpecies(trace.species)} isTablet={isTablet} />
+          <FactTile label="Peso" value={`${trace.weightKg.toLocaleString('es-EC')} kg`} isTablet={isTablet} />
+          <FactTile label="Estado" value={formatLotStatus(trace.status)} isTablet={isTablet} />
+          <FactTile label="Finca de origen" value={trace.originFarm ?? 'No registrada'} isTablet={isTablet} />
+          <FactTile label="Cosecha" value={formatDateOnly(trace.harvestDate)} isTablet={isTablet} />
+          <FactTile label="Contenedor" value={trace.containerId ?? 'No asignado'} isTablet={isTablet} />
+          <FactTile label="Puerto destino" value={trace.destinationPort ?? 'No asignado'} isTablet={isTablet} />
+        </View>
+        <InfoRow label="Notas" value={trace.notes ?? 'Sin notas registradas'} />
+      </Card>
+
       <Card code="HISTORIAL" title={`Inspecciones (${trace.inspections.length})`}>
         {trace.inspections.length === 0 ? (
           <Text style={styles.emptyText}>Este lote aún no tiene inspecciones.</Text>
         ) : (
           trace.inspections.map((inspection) => (
             <View key={inspection.id} style={styles.traceEntry}>
+              <View style={styles.recordHeading}>
+                <View style={styles.recordHeadingCopy}>
+                  <Text style={styles.recordTitle} selectable>{formatDate(inspection.conductedAt)}</Text>
+                  <Text style={styles.traceMeta} selectable>
+                    {formatInspectionSource(inspection.source)} / {formatInspectionStatus(inspection.status)}
+                  </Text>
+                </View>
+                <StatusBadge
+                  label={hasSignedAnalyticalEvidence(inspection) ? 'Laboratorio firmado' : 'Sin analítica firmada'}
+                  tone={hasSignedAnalyticalEvidence(inspection) ? 'green' : 'yellow'}
+                />
+              </View>
               <InfoRow label="Inspección" value={inspection.id} selectable mono />
-              <InfoRow label="Realizada" value={formatDate(inspection.conductedAt)} />
-              <InfoRow label="Estado / fuente" value={`${inspection.status} / ${inspection.source}`} />
+              <InfoRow label="Confianza de fuente" value={formatEvidenceTrust(inspection)} />
               <InfoRow
                 label="Metabisulfito de cribado"
                 value={formatMetabisulfiteRange(inspection)}
@@ -2344,7 +3066,7 @@ function LotTraceView({
               <InfoRow
                 label="Resultado de laboratorio"
                 value={inspection.labConfirmed
-                  ? `${inspection.labResultSource ?? 'FUENTE NO INDICADA'} / ${inspection.labReportRef ?? 'sin referencia'}`
+                  ? `${formatLabResultSource(inspection.labResultSource)} / ${inspection.labReportRef ?? 'sin referencia'}`
                   : 'Sin confirmación de laboratorio'}
               />
               {inspection.labConfirmed ? (
@@ -2369,6 +3091,7 @@ function LotTraceView({
         ) : (
           laboratoryEvidence.map(({ inspectionId, evidence }) => (
             <View key={evidence.id} style={styles.traceEntry}>
+              <StatusBadge label="Evidencia estructurada firmada" tone="green" />
               <InfoRow label="Inspección" value={inspectionId} selectable mono />
               <InfoRow
                 label="Laboratorio"
@@ -2383,16 +3106,16 @@ function LotTraceView({
               <InfoRow label="Certificado emitido" value={formatDate(evidence.certificateIssuedAt)} />
               {evidence.analyses.map((analysis) => (
                 <View key={analysis.id} style={styles.analysisEntry}>
-                  <Text style={styles.analysisTitle}>{analysis.analyte}</Text>
+                  <Text style={styles.analysisTitle} selectable>{formatLabel(analysis.analyte)}</Text>
                   <InfoRow label="Resultado" value={formatAnalysisResult(analysis)} />
                   <InfoRow
                     label="Muestra"
-                    value={`${analysis.sampleId} / ${analysis.samplePart}${analysis.samplePartDetail ? ` / ${analysis.samplePartDetail}` : ''}`}
+                    value={`${analysis.sampleId} / ${formatLabel(analysis.samplePart)}${analysis.samplePartDetail ? ` / ${analysis.samplePartDetail}` : ''}`}
                     selectable
                   />
                   <InfoRow
                     label="Método"
-                    value={`${analysis.methodType} / ${analysis.methodCode} / ${analysis.methodName}${analysis.methodVersion ? ` / ${analysis.methodVersion}` : ''}`}
+                    value={`${formatLabel(analysis.methodType)} / ${analysis.methodCode} / ${analysis.methodName}${analysis.methodVersion ? ` / ${analysis.methodVersion}` : ''}`}
                   />
                   <InfoRow
                     label="Recolectada / recibida"
@@ -2410,80 +3133,152 @@ function LotTraceView({
         )}
       </Card>
 
-      <Card code="ESTADOS" title={`Semáforos de mercado (${trace.lotMarketStatuses.length})`}>
-        {trace.lotMarketStatuses.length === 0 ? (
-          <Text style={styles.emptyText}>No hay estados de mercado calculados para este lote.</Text>
-        ) : (
-          trace.lotMarketStatuses.map((status) => {
-            const tone = getTrafficTone(status.trafficLight);
-            return (
-              <View key={status.id} style={styles.resultRow}>
-                <View style={styles.resultCopy}>
-                  <Text style={styles.resultMarket}>{status.market}</Text>
-                  <Text style={styles.resultReason}>{status.reason ?? 'Sin razón adicional.'}</Text>
-                  <Text style={styles.traceMeta}>Actualizado {formatDate(status.updatedAt)}</Text>
-                </View>
-                <View style={[styles.statusPill, { borderColor: tone, backgroundColor: `${tone}1F` }]}>
-                  <View style={[styles.statusDot, { backgroundColor: tone }]} />
-                  <Text style={[styles.resultStatus, { color: tone }]}>{status.trafficLight}</Text>
-                </View>
-              </View>
-            );
-          })
-        )}
-      </Card>
+      <View style={[styles.dossierTwinGrid, isTablet ? styles.dossierTwinGridTablet : null]}>
+        <View style={styles.dossierTwinItem}>
+          <Card code="ESTADOS" title={`Semáforos de mercado (${trace.lotMarketStatuses.length})`}>
+            {trace.lotMarketStatuses.length === 0 ? (
+              <Text style={styles.emptyText}>No hay estados de mercado calculados para este lote.</Text>
+            ) : (
+              trace.lotMarketStatuses.map((status) => {
+                const tone = getTrafficTone(colors, status.trafficLight);
+                return (
+                  <View key={status.id} style={styles.resultRow}>
+                    <View style={styles.resultCopy}>
+                      <Text style={styles.resultMarket} selectable>{formatMarket(status.market)}</Text>
+                      <Text style={styles.resultReason} selectable>{status.reason ?? 'Sin razón adicional.'}</Text>
+                      <Text style={styles.traceMeta} selectable>Actualizado {formatDate(status.updatedAt)}</Text>
+                    </View>
+                    <View style={[styles.statusPill, { borderColor: tone, backgroundColor: `${tone}1F` }]}>
+                      <View style={[styles.statusDot, { backgroundColor: tone }]} />
+                      <Text style={[styles.resultStatus, { color: tone }]}>{formatTrafficLight(status.trafficLight)}</Text>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </Card>
+        </View>
 
-      <Card code="SANIDAD" title={`Registros sanitarios (${trace.workerHealthRecords.length})`}>
-        {trace.workerHealthRecords.length === 0 ? (
-          <Text style={styles.emptyText}>No hay registros sanitarios vinculados a este lote.</Text>
-        ) : (
-          trace.workerHealthRecords.map((record) => (
-            <View key={record.id} style={styles.traceEntry}>
-              <InfoRow label="Operario" value={`${record.worker.name} / ${record.worker.email}`} selectable />
-              <InfoRow label="Registrado" value={formatDate(record.recordedAt)} />
-              <InfoRow label="Temperatura" value={record.temperature === null ? 'No registrada' : `${record.temperature} °C`} />
-              <InfoRow label="Síntomas" value={record.hasSymptoms ? record.symptoms ?? 'Declarados sin descripción' : 'No'} />
-              <InfoRow label="Heridas en manos" value={record.hasHandWounds ? record.handWoundsDesc ?? 'Declaradas sin descripción' : 'No'} />
-              <InfoRow label="Aptitud" value={record.isFitForWork ? 'APTO' : 'NO APTO'} />
-              <InfoRow label="Registrado por" value={`${record.recordedBy.name} / ${record.recordedBy.email}`} />
-            </View>
-          ))
-        )}
-      </Card>
+        <View style={styles.dossierTwinItem}>
+          <Card code="SANIDAD" title={`Registros sanitarios (${trace.workerHealthRecords.length})`}>
+            {trace.workerHealthRecords.length === 0 ? (
+              <Text style={styles.emptyText}>No hay registros sanitarios vinculados a este lote.</Text>
+            ) : (
+              trace.workerHealthRecords.map((record) => (
+                <View key={record.id} style={styles.traceEntry}>
+                  <View style={styles.recordHeading}>
+                    <Text style={styles.recordTitle} selectable>{record.worker.name}</Text>
+                    <StatusBadge label={record.isFitForWork ? 'Apto' : 'No apto'} tone={record.isFitForWork ? 'green' : 'red'} />
+                  </View>
+                  <InfoRow label="Operario" value={`${record.worker.name} / ${record.worker.email}`} />
+                  <InfoRow label="Registrado" value={formatDate(record.recordedAt)} />
+                  <InfoRow label="Temperatura" value={record.temperature === null ? 'No registrada' : `${record.temperature} °C`} />
+                  <InfoRow label="Síntomas" value={record.hasSymptoms ? record.symptoms ?? 'Declarados sin descripción' : 'No'} />
+                  <InfoRow label="Heridas en manos" value={record.hasHandWounds ? record.handWoundsDesc ?? 'Declaradas sin descripción' : 'No'} />
+                  <InfoRow label="Registrado por" value={`${record.recordedBy.name} / ${record.recordedBy.email}`} />
+                </View>
+              ))
+            )}
+          </Card>
+        </View>
+      </View>
 
       <Card code="REPORTES / ANCLAJES" title={`Snapshots históricos (${trace.reports.length})`}>
         {trace.reports.length === 0 ? (
           <Text style={styles.emptyText}>Este lote aún no tiene reportes.</Text>
         ) : (
-          trace.reports.map((report) => (
-            <View key={report.id} style={styles.traceEntry}>
-              <InfoRow label="Reporte" value={report.id} selectable mono />
-              <InfoRow label="Generado" value={formatDate(report.generatedAt)} />
-              <InfoRow label="Estado" value={report.supersededAt ? `SUPERSEDIDO / ${formatDate(report.supersededAt)}` : 'VIGENTE'} />
-              <InfoRow label="Hash del snapshot" value={report.hash} selectable mono />
-              <InfoRow label="Hash del PDF" value={report.pdfHash ?? 'No disponible'} selectable mono />
-              {report.blockchainAnchor ? (
-                <View style={styles.analysisEntry}>
-                  <Text style={styles.analysisTitle}>ANCLAJE / {report.blockchainAnchor.method}</Text>
-                  <InfoRow label="Hash de contenido" value={report.blockchainAnchor.contentHash} selectable mono />
-                  <InfoRow label="Anclado" value={formatDate(report.blockchainAnchor.anchoredAt)} />
-                  <InfoRow
-                    label={report.blockchainAnchor.method === 'POLYGON' ? 'Transacción' : 'Firma'}
-                    value={report.blockchainAnchor.method === 'POLYGON'
-                      ? report.blockchainAnchor.txHash ?? 'No disponible'
-                      : report.blockchainAnchor.signature ?? 'No disponible'}
-                    selectable
-                    mono
+          trace.reports.map((report) => {
+            const publicUrl = publicReportUrlFromQrData(report.qrData);
+            const anchor = report.blockchainAnchor;
+            return (
+              <View key={report.id} style={styles.traceEntry}>
+                <View style={styles.recordHeading}>
+                  <View style={styles.recordHeadingCopy}>
+                    <Text style={styles.recordTitle} selectable>{formatDate(report.generatedAt)}</Text>
+                    <Text style={styles.traceMeta} selectable>{report.id}</Text>
+                  </View>
+                  <StatusBadge
+                    label={report.supersededAt ? 'Supersedido' : 'Vigente'}
+                    tone={report.supersededAt ? 'yellow' : 'green'}
                   />
-                  {report.blockchainAnchor.txUrl ? (
-                    <InfoRow label="Explorador" value={report.blockchainAnchor.txUrl} selectable />
-                  ) : null}
                 </View>
-              ) : (
-                <Text style={styles.emptyText}>Sin anclaje asociado.</Text>
-              )}
-            </View>
-          ))
+                {report.supersededAt ? (
+                  <InfoRow label="Supersedido" value={formatDate(report.supersededAt)} />
+                ) : null}
+                <InfoRow label="Hash del snapshot" value={report.hash} selectable mono />
+                <InfoRow label="Hash del PDF" value={report.pdfHash ?? 'No disponible'} selectable mono />
+                <View style={styles.reportActionRow}>
+                  <View style={styles.reportActionButton}>
+                    <ActionButton
+                      label="Abrir reporte público"
+                      onPress={() => onOpenPublicReport(report.id, report.qrData)}
+                      isPending={reportAction?.id === report.id && reportAction.kind === 'public'}
+                      disabled={isPending || !publicUrl}
+                      variant="secondary"
+                      compact
+                      reduceMotion={reduceMotion}
+                    />
+                  </View>
+                  <View style={styles.reportActionButton}>
+                    <ActionButton
+                      label="Abrir PDF"
+                      onPress={() => onOpenReportPdf(report.id)}
+                      isPending={reportAction?.id === report.id && reportAction.kind === 'pdf'}
+                      disabled={isPending || !report.reportUrl || !report.pdfHash}
+                      variant="secondary"
+                      compact
+                      reduceMotion={reduceMotion}
+                    />
+                  </View>
+                </View>
+                {anchor ? (
+                  <View style={styles.analysisEntry}>
+                    <View style={styles.recordHeading}>
+                      <Text style={styles.analysisTitle} selectable>ANCLAJE / {anchor.method}</Text>
+                      <StatusBadge label={anchor.confirmedAt ? 'Confirmado' : 'Pendiente'} tone={anchor.confirmedAt ? 'green' : 'yellow'} />
+                    </View>
+                    <InfoRow label="Hash de contenido" value={anchor.contentHash} selectable mono />
+                    <InfoRow label="Anclado" value={formatDate(anchor.anchoredAt)} />
+                    <InfoRow
+                      label={anchor.method === 'POLYGON' ? 'Transacción' : 'Firma'}
+                      value={anchor.method === 'POLYGON'
+                        ? anchor.txHash ?? 'No disponible'
+                        : anchor.signature ?? 'No disponible'}
+                      selectable
+                      mono
+                    />
+                    {anchor.txUrl ? (
+                      <ActionButton
+                        label="Abrir explorador"
+                        onPress={() => onOpenExplorer(report.id, anchor.txUrl)}
+                        isPending={reportAction?.id === report.id && reportAction.kind === 'explorer'}
+                        disabled={isPending}
+                        variant="secondary"
+                        compact
+                        reduceMotion={reduceMotion}
+                      />
+                    ) : null}
+                  </View>
+                ) : (
+                  <View style={styles.unanchoredPanel}>
+                    <StatusBadge label="Anclaje pendiente" tone="yellow" />
+                    <Text style={styles.helpText}>Este snapshot existe y no será reemplazado al reintentar.</Text>
+                    {canWrite && !report.supersededAt ? (
+                      <ActionButton
+                        label="Reintentar anclaje existente"
+                        onPress={() => onRetryAnchor(report.id)}
+                        isPending={reportAction?.id === report.id && reportAction.kind === 'anchor'}
+                        disabled={isPending}
+                        variant="secondary"
+                        compact
+                        reduceMotion={reduceMotion}
+                      />
+                    ) : null}
+                  </View>
+                )}
+              </View>
+            );
+          })
         )}
       </Card>
     </>
@@ -2491,22 +3286,23 @@ function LotTraceView({
 }
 
 function InspectionResult({ inspection }: { inspection: InspectionResponse }) {
+  const { colors, styles } = useTheme();
   return (
     <Card code="RESULTADO" title="Semáforo por mercado">
       <EvidenceNotice />
       {inspection.marketStatuses.map((status) => {
-        const tone = getTrafficTone(status.trafficLight);
+        const tone = getTrafficTone(colors, status.trafficLight);
         return (
           <View key={status.market} style={styles.resultRow}>
             <View style={styles.resultCopy}>
-              <Text style={styles.resultMarket}>{status.market}</Text>
-              <Text style={styles.resultReason}>
+              <Text style={styles.resultMarket} selectable>{formatMarket(status.market)}</Text>
+              <Text style={styles.resultReason} selectable>
                 {status.reason ?? 'El servidor no proporcionó una razón adicional.'}
               </Text>
             </View>
             <View style={[styles.statusPill, { borderColor: tone, backgroundColor: `${tone}1F` }]}>
               <View style={[styles.statusDot, { backgroundColor: tone }]} />
-              <Text style={[styles.resultStatus, { color: tone }]}>{status.trafficLight}</Text>
+              <Text style={[styles.resultStatus, { color: tone }]}>{formatTrafficLight(status.trafficLight)}</Text>
             </View>
           </View>
         );
@@ -2518,7 +3314,7 @@ function InspectionResult({ inspection }: { inspection: InspectionResponse }) {
 function InfoRow({
   label,
   value,
-  selectable = false,
+  selectable = true,
   mono = false,
 }: {
   label: string;
@@ -2526,6 +3322,7 @@ function InfoRow({
   selectable?: boolean;
   mono?: boolean;
 }) {
+  const { styles } = useTheme();
   return (
     <View style={styles.infoRow}>
       <Text style={styles.infoLabel}>{label}</Text>
@@ -2536,12 +3333,152 @@ function InfoRow({
   );
 }
 
-function getTrafficTone(status: string) {
+function getTrafficTone(colors: ThemeColors, status: string) {
   const normalized = status.toUpperCase();
   if (normalized === 'GREEN' || normalized === 'VERDE') return colors.trafficGreen;
   if (normalized === 'YELLOW' || normalized === 'AMARILLO') return colors.trafficYellow;
   if (normalized === 'RED' || normalized === 'ROJO') return colors.trafficRed;
   return colors.trafficUnknown;
+}
+
+function statusToneColor(colors: ThemeColors, tone: StatusTone) {
+  if (tone === 'green') return colors.trafficGreen;
+  if (tone === 'yellow') return colors.trafficYellow;
+  if (tone === 'red') return colors.trafficRed;
+  return colors.trafficUnknown;
+}
+
+function lotStatusTone(status: string): StatusTone {
+  if (status === 'REJECTED') return 'red';
+  if (status === 'EXPORTED' || status === 'REPORTED') return 'green';
+  if (status === 'INSPECTED') return 'yellow';
+  return 'neutral';
+}
+
+function formatRole(role: Role) {
+  if (role === 'ADMIN') return 'Administrador';
+  if (role === 'SUPERVISOR') return 'Supervisor';
+  return 'Importador';
+}
+
+function formatSpecies(species: string) {
+  if (species === 'VANNAMEI') return 'Litopenaeus vannamei';
+  if (species === 'MONODON') return 'Penaeus monodon';
+  if (species === 'OTHER') return 'Otra especie';
+  return formatLabel(species);
+}
+
+function formatLotStatus(status: string) {
+  const labels: Record<string, string> = {
+    PENDING: 'Pendiente',
+    INSPECTED: 'Inspeccionado',
+    REPORTED: 'Reportado',
+    EXPORTED: 'Exportado',
+    REJECTED: 'Rechazado',
+  };
+  return labels[status] ?? formatLabel(status);
+}
+
+function formatMarket(market: string) {
+  if (market === 'EU') return 'Unión Europea';
+  if (market === 'USA') return 'Estados Unidos';
+  if (market === 'CHINA') return 'China';
+  if (market === 'JAPAN') return 'Japón';
+  return formatLabel(market);
+}
+
+function formatTrafficLight(status: string) {
+  if (status === 'GREEN' || status === 'VERDE') return 'Verde';
+  if (status === 'YELLOW' || status === 'AMARILLO') return 'Amarillo';
+  if (status === 'RED' || status === 'ROJO') return 'Rojo';
+  return formatLabel(status);
+}
+
+function formatInspectionStatus(status: string) {
+  const labels: Record<string, string> = {
+    COMPLETED: 'Completada',
+    FAILED: 'Fallida',
+    PENDING_LAB_CONFIRMATION: 'Pendiente de laboratorio',
+  };
+  return labels[status] ?? formatLabel(status);
+}
+
+function formatInspectionSource(source: string) {
+  if (source === 'MODEL_VALIDATED') return 'Modelo validado';
+  if (source === 'MODEL_UNVALIDATED') return 'Modelo no validado';
+  if (source === 'MANUAL') return 'Entrada manual';
+  return formatLabel(source);
+}
+
+function formatLabResultSource(source: string | null) {
+  if (source === 'SIGNED_WEBHOOK') return 'Webhook de laboratorio firmado';
+  if (source === 'UNVERIFIED_MANUAL') return 'Laboratorio manual no verificado';
+  return 'Fuente de laboratorio no indicada';
+}
+
+function hasSignedAnalyticalEvidence(inspection: TraceInspection) {
+  return (
+    inspection.labResultSource === 'SIGNED_WEBHOOK' &&
+    (inspection.labMetabisulfite !== null ||
+      inspection.labWssvResult !== null ||
+      (inspection.laboratoryEvidence?.analyses.length ?? 0) > 0)
+  );
+}
+
+function formatEvidenceTrust(inspection: TraceInspection) {
+  if (hasSignedAnalyticalEvidence(inspection)) return 'Evidencia analítica firmada';
+  if (inspection.source === 'MODEL_VALIDATED') return 'Resultado de modelo validado';
+  if (inspection.source === 'MODEL_UNVALIDATED') return 'Cribado de modelo no validado';
+  return 'Observación manual no verificada';
+}
+
+function formatApprovalStatus(status: string) {
+  if (status === 'APPROVED') return 'Aprobada';
+  if (status === 'UNAPPROVED') return 'No aprobada';
+  return formatLabel(status);
+}
+
+function formatRegulatoryVersion(version: string) {
+  return version === 'UNVERIFIED_DEFAULT' ? 'Predeterminada no verificada' : version;
+}
+
+function formatWssvTolerance(tolerance: string | null) {
+  if (!tolerance) return 'No definida';
+  if (tolerance === 'ZERO_TOLERANCE') return 'Tolerancia cero';
+  return formatLabel(tolerance);
+}
+
+function formatLabel(value: string) {
+  return value
+    .toLowerCase()
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function publicReportUrlFromQrData(qrData: string) {
+  try {
+    const payload = JSON.parse(qrData) as { url?: unknown };
+    return typeof payload.url === 'string' ? safeExternalUrl(payload.url) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeExternalUrl(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function openExternalUrl(value: string | null | undefined, unavailableMessage: string) {
+  const url = safeExternalUrl(value);
+  if (!url) throw new Error(unavailableMessage);
+  await Linking.openURL(url);
 }
 
 function canRoleWrite(role: Role) {
@@ -2552,6 +3489,12 @@ function formatDate(value: string | null) {
   if (!value) return 'No disponible';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('es-EC');
+}
+
+function formatDateOnly(value: string | null) {
+  if (!value) return 'No registrada';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('es-EC');
 }
 
 function formatNullableNumber(value: number | null) {
@@ -2894,52 +3837,74 @@ async function clearStoredSession(expectedOrigin?: string) {
   await SecureStore.deleteItemAsync(sessionKey);
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.harborDeep },
   keyboardView: { flex: 1 },
-  scrollContent: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 48 },
-  content: { width: '100%', alignSelf: 'center', gap: 16 },
-  contentTablet: { maxWidth: 920, paddingHorizontal: 20 },
-  header: { paddingTop: 4, gap: 14 },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  appShell: { flex: 1 },
+  scrollContent: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 76 },
+  content: { width: '100%', alignSelf: 'center', gap: 14 },
+  contentTablet: { maxWidth: 1080, paddingHorizontal: 20 },
+  header: { paddingTop: 2, gap: 10 },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   seal: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    borderWidth: 2,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1,
     borderColor: colors.coral,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.petrol,
+    backgroundColor: colors.coral,
   },
-  sealText: { color: colors.salt, fontSize: 19, fontWeight: '900', letterSpacing: 1.5 },
-  headerCopy: { flex: 1, minWidth: 0 },
-  kicker: { color: colors.kelp, fontSize: 11, fontWeight: '800', letterSpacing: 1.45 },
-  title: { color: colors.salt, fontSize: 34, lineHeight: 38, fontWeight: '800', letterSpacing: -0.8 },
-  subtitle: { color: colors.saltMuted, fontSize: 14, lineHeight: 20 },
-  manifestRule: { height: 1, backgroundColor: colors.lineStrong },
+  sealText: { color: colors.ink, fontSize: 15, fontWeight: '900', letterSpacing: 0.7 },
+  headerCopy: { flex: 1, minWidth: 100 },
+  kicker: { color: colors.kelp, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.7 },
+  title: { color: colors.salt, fontSize: 27, lineHeight: 31, fontWeight: '800', letterSpacing: -0.45 },
+  subtitle: { color: colors.saltMuted, fontSize: 13, lineHeight: 18 },
+  themeToggle: {
+    minWidth: 104,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 12,
+    backgroundColor: colors.petrol,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  themeTogglePressed: { backgroundColor: colors.petrolPressed, borderColor: colors.coral },
+  themeToggleText: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '700', textAlign: 'center' },
   environmentBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: colors.line,
+    borderRadius: 12,
     backgroundColor: colors.petrol,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 10,
   },
-  environmentCell: { flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 10 },
+  environmentCell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  connectionDot: { width: 8, height: 8, borderRadius: 4 },
+  connectionCopy: { flex: 1, minWidth: 0 },
+  connectionTitle: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '700' },
   queueCell: {
-    width: 88,
+    minWidth: 82,
     borderLeftWidth: 1,
     borderLeftColor: colors.line,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingLeft: 10,
     alignItems: 'flex-end',
   },
-  environmentLabel: { color: colors.kelp, fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
-  environmentValue: { color: colors.saltMuted, fontSize: 12, lineHeight: 18, marginTop: 3 },
+  environmentLabel: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  environmentValue: { color: colors.saltMuted, fontSize: 12, lineHeight: 17 },
   queueValue: {
     color: colors.salt,
-    fontSize: 17,
-    lineHeight: 20,
-    fontWeight: '800',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   authLayout: { flexDirection: 'row', alignItems: 'flex-start', gap: 16 },
@@ -2950,17 +3915,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.petrol,
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: 8,
-    padding: 16,
+    borderRadius: 16,
+    padding: 18,
   },
-  cardCompact: { padding: 14 },
-  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  cardCode: { color: colors.coral, fontSize: 10, fontWeight: '900', letterSpacing: 1.35 },
-  cardHeadingRule: { width: 20, height: 1, backgroundColor: colors.lineStrong },
-  cardTitle: { flex: 1, color: colors.salt, fontSize: 18, lineHeight: 24, fontWeight: '700' },
-  cardBody: { marginTop: 15, gap: 12 },
-  bodyText: { color: colors.saltMuted, fontSize: 15, lineHeight: 22 },
-  helpText: { color: colors.kelp, fontSize: 13, lineHeight: 20 },
+  cardCompact: { padding: 15 },
+  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  cardCode: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.65 },
+  cardHeadingRule: { width: 16, height: 1, backgroundColor: colors.lineStrong },
+  cardTitle: { flex: 1, color: colors.salt, fontSize: 19, lineHeight: 25, fontWeight: '700' },
+  cardBody: { marginTop: 16, gap: 13 },
+  bodyText: { color: colors.saltMuted, fontSize: 15, lineHeight: 23 },
+  helpText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
   adminNotice: {
     borderLeftWidth: 2,
     borderLeftColor: colors.kelpDeep,
@@ -2968,33 +3933,33 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     gap: 4,
   },
-  adminNoticeTitle: { color: colors.saltMuted, fontSize: 10, fontWeight: '900', letterSpacing: 1.3 },
-  fieldGroup: { gap: 6 },
-  fieldLabel: { color: colors.saltMuted, fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  workerOptions: { gap: 7 },
+  adminNoticeTitle: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.7 },
+  fieldGroup: { gap: 7 },
+  fieldLabel: { color: colors.saltMuted, fontSize: 13, lineHeight: 19, fontWeight: '700' },
+  workerOptions: { gap: 8 },
   workerOption: {
     minHeight: 58,
     borderWidth: 1,
     borderColor: colors.lineStrong,
-    borderRadius: 5,
+    borderRadius: 12,
     backgroundColor: colors.harborDeep,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    gap: 2,
+    paddingVertical: 10,
+    gap: 3,
   },
   workerOptionActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
-  workerName: { color: colors.salt, fontSize: 14, lineHeight: 19, fontWeight: '700' },
-  workerEmail: { color: colors.kelp, fontSize: 12, lineHeight: 17 },
+  workerName: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  workerEmail: { color: colors.kelp, fontSize: 13, lineHeight: 18 },
   inlineNotice: { gap: 9, borderLeftWidth: 2, borderLeftColor: colors.coral, paddingLeft: 11 },
   input: {
     minHeight: 48,
     backgroundColor: colors.harborDeep,
     borderWidth: 1,
     borderColor: colors.lineStrong,
-    borderRadius: 5,
+    borderRadius: 11,
     color: colors.salt,
     paddingHorizontal: 13,
-    paddingVertical: 11,
+    paddingVertical: 10,
     fontSize: 16,
   },
   inputMultiline: { minHeight: 92 },
@@ -3004,81 +3969,170 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 5,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buttonCompact: { minHeight: 44, paddingHorizontal: 13, paddingVertical: 8 },
+  buttonCompact: { minHeight: 48, paddingHorizontal: 13, paddingVertical: 8 },
   buttonPrimary: { backgroundColor: colors.coral, borderColor: colors.coral },
   buttonSecondary: { backgroundColor: colors.petrolRaised, borderColor: colors.lineStrong },
   buttonQuiet: { backgroundColor: 'transparent', borderColor: colors.line },
   buttonDisabled: { opacity: 0.42 },
-  buttonText: { fontSize: 14, lineHeight: 18, fontWeight: '800', letterSpacing: 0.25, textAlign: 'center' },
+  buttonText: { fontSize: 14, lineHeight: 19, fontWeight: '700', textAlign: 'center' },
   buttonTextPrimary: { color: colors.ink },
   buttonTextSecondary: { color: colors.salt },
   sessionMeta: { flexDirection: 'row', gap: 16, alignItems: 'center', flexWrap: 'wrap' },
   sessionIdentity: { flex: 1, minWidth: 200, gap: 3 },
-  sessionCompany: { color: colors.saltMuted, fontSize: 14, fontWeight: '600' },
-  sessionEmail: { color: colors.kelp, fontSize: 12 },
+  sessionCompany: { color: colors.saltMuted, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  sessionEmail: { color: colors.kelp, fontSize: 13, lineHeight: 18 },
   sessionActions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  modeNavigation: { flexDirection: 'row', gap: 8 },
+  modeNavigation: {
+    flexDirection: 'row',
+    gap: 2,
+    backgroundColor: colors.petrol,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    paddingTop: 4,
+    paddingBottom: Platform.OS === 'ios' ? 22 : 6,
+    paddingHorizontal: 4,
+  },
   modeButton: {
     flex: 1,
-    minHeight: 56,
+    minHeight: 48,
+    borderRadius: 10,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  modeButtonActive: { backgroundColor: colors.petrolRaised },
+  modeIcon: { fontSize: 18, lineHeight: 24, textAlign: 'center', color: colors.kelp },
+  modeLabel: { color: colors.saltMuted, fontSize: 10, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
+  modeLabelActive: { color: colors.salt },
+  modeStack: { gap: 14 },
+  modeHeading: { paddingHorizontal: 2, paddingVertical: 8, gap: 5 },
+  modeTitle: { color: colors.salt, fontSize: 27, lineHeight: 33, fontWeight: '800', letterSpacing: -0.4 },
+  modeDescription: { color: colors.saltMuted, fontSize: 15, lineHeight: 23, maxWidth: 680 },
+  overviewHero: {
+    gap: 16,
     borderWidth: 1,
     borderColor: colors.line,
-    backgroundColor: colors.harborDeep,
-    borderRadius: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: colors.harbor,
+    padding: 18,
+  },
+  overviewHeroTablet: { flexDirection: 'row', alignItems: 'stretch' },
+  overviewHeroCopy: { flex: 1.6, minWidth: 0, gap: 6, justifyContent: 'center' },
+  overviewTitle: { color: colors.salt, fontSize: 29, lineHeight: 35, fontWeight: '800', letterSpacing: -0.5 },
+  custodyStamp: {
+    flex: 0.8,
+    minWidth: 240,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 14,
+    backgroundColor: colors.petrol,
+    padding: 16,
+    gap: 8,
     justifyContent: 'center',
   },
-  modeButtonActive: { borderColor: colors.coral, backgroundColor: colors.petrol },
-  modeCode: { color: colors.kelp, fontSize: 9, fontWeight: '900', letterSpacing: 1 },
-  modeLabel: { color: colors.saltMuted, fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  modeLabelActive: { color: colors.salt },
-  modeStack: { gap: 16 },
-  modeHeading: { paddingVertical: 6, gap: 4 },
-  modeTitle: { color: colors.salt, fontSize: 26, lineHeight: 32, fontWeight: '800', letterSpacing: -0.35 },
-  modeDescription: { color: colors.saltMuted, fontSize: 15, lineHeight: 22, maxWidth: 680 },
-  workflowRail: { flexDirection: 'row', gap: 6 },
+  custodyCompany: { color: colors.salt, fontSize: 18, lineHeight: 24, fontWeight: '800' },
+  custodyMeta: { color: colors.kelp, fontSize: 12, lineHeight: 18 },
+  metricGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  metricGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
+  metricCard: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    minWidth: 145,
+    minHeight: 110,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 14,
+    backgroundColor: colors.petrol,
+    padding: 14,
+    gap: 8,
+    justifyContent: 'space-between',
+  },
+  metricCardTablet: { flexBasis: '31%', minWidth: 240 },
+  metricMarker: { width: 26, height: 3, borderRadius: 2 },
+  metricLabel: { color: colors.kelp, fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  metricValue: { color: colors.salt, fontSize: 30, lineHeight: 35, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  activeLotSummary: { gap: 14 },
+  activeLotSummaryTablet: { flexDirection: 'row', alignItems: 'flex-start' },
+  activeLotPrimary: { flex: 1, minWidth: 220, gap: 5 },
+  activeLotFacts: { flex: 1.5, minWidth: 0, gap: 9 },
+  activeLotCompany: { color: colors.salt, fontSize: 19, lineHeight: 25, fontWeight: '800' },
+  activeLotSpecies: { color: colors.saltMuted, fontSize: 14, lineHeight: 20, fontStyle: 'italic' },
+  quickActionGrid: { gap: 10 },
+  quickActionGridTablet: { flexDirection: 'row' },
+  quickAction: {
+    flex: 1,
+    minHeight: 142,
+    minWidth: 0,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 14,
+    backgroundColor: colors.petrol,
+    padding: 15,
+    gap: 6,
+  },
+  quickActionCode: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.6 },
+  quickActionTitle: { color: colors.salt, fontSize: 17, lineHeight: 23, fontWeight: '800' },
+  quickActionDescription: { flex: 1, color: colors.kelp, fontSize: 14, lineHeight: 20 },
+  quickActionLink: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.35 },
+  workflowRail: {
+    flexDirection: 'row',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 14,
+    backgroundColor: colors.petrol,
+    padding: 4,
+  },
   workflowStep: {
     flex: 1,
     minHeight: 54,
-    borderTopWidth: 2,
-    borderTopColor: colors.line,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    borderRadius: 10,
     paddingHorizontal: 5,
-    paddingTop: 7,
+    paddingVertical: 7,
     justifyContent: 'center',
   },
-  workflowStepActive: { borderTopColor: colors.coral, backgroundColor: colors.petrol },
+  workflowStepActive: { borderColor: colors.lineStrong, backgroundColor: colors.petrolRaised },
   workflowStepDisabled: { opacity: 0.38 },
-  workflowNumber: { color: colors.kelp, fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  workflowNumber: { color: colors.kelp, fontSize: 10, lineHeight: 13, fontWeight: '800', letterSpacing: 0.45 },
   workflowNumberActive: { color: colors.coral },
-  workflowLabel: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  workflowLabel: { color: colors.saltMuted, fontSize: 11, lineHeight: 16, fontWeight: '700' },
   workflowLabelActive: { color: colors.salt },
   pressedOpacity: { opacity: 0.72 },
   lotCard: {
     minHeight: 108,
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: 5,
-    backgroundColor: colors.harborDeep,
-    padding: 13,
-    gap: 6,
+    borderRadius: 14,
+    backgroundColor: colors.petrol,
+    padding: 14,
+    gap: 7,
   },
   lotCardActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
   lotCardPressed: { backgroundColor: colors.petrolPressed },
+  lotPickerGrid: { gap: 10 },
+  lotPickerGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
+  lotPickerItem: { width: '100%' },
+  lotPickerItemTablet: { flexBasis: '48%', flexGrow: 1, minWidth: 300 },
   lotHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   lotTitle: { flex: 1, color: colors.salt, fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: 0.4 },
   lotCompany: { color: colors.saltMuted, fontSize: 14, lineHeight: 19 },
-  selectionBox: { borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 3, paddingHorizontal: 7, paddingVertical: 5 },
+  selectionBox: { borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 5 },
   selectionBoxActive: { borderColor: colors.coral },
-  selectionBoxText: { color: colors.saltMuted, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  selectionBoxText: { color: colors.saltMuted, fontSize: 10, lineHeight: 14, fontWeight: '800', letterSpacing: 0.45 },
   lotDataRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  lotMeta: { color: colors.kelp, fontSize: 11, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase' },
-  destination: { color: colors.saltMuted, fontSize: 10, lineHeight: 15, letterSpacing: 0.75 },
+  lotMeta: { color: colors.kelp, fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  lotCountRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 3 },
+  lotCount: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '700', letterSpacing: 0.25, fontVariant: ['tabular-nums'] },
+  destination: { color: colors.saltMuted, fontSize: 11, lineHeight: 16, letterSpacing: 0.35 },
   selectedLotStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3088,17 +4142,17 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.line,
     paddingBottom: 10,
   },
-  selectedLotLabel: { color: colors.kelp, fontSize: 10, fontWeight: '800', letterSpacing: 1.1 },
+  selectedLotLabel: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.55 },
   selectedLotValue: { flexShrink: 1, color: colors.salt, fontSize: 15, fontWeight: '800', textAlign: 'right' },
   cameraWrapper: { gap: 12 },
-  cameraFrame: { position: 'relative', overflow: 'hidden', borderRadius: 5, borderWidth: 1, borderColor: colors.lineStrong },
-  camera: { height: 320 },
+  cameraFrame: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, position: 'relative', overflow: 'hidden', borderRadius: 14, borderWidth: 1, borderColor: colors.lineStrong },
+  camera: { flex: 1 },
   cameraGuide: { position: 'absolute', top: 24, right: 24, bottom: 24, left: 24, borderWidth: 1, borderColor: colors.saltMuted },
   photoProof: { gap: 12 },
-  previewImage: { width: '100%', height: 240, borderRadius: 5, backgroundColor: colors.harborDeep },
+  previewImage: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: colors.harborDeep, resizeMode: 'cover' },
   confirmationRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   confirmationMark: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.kelp },
-  confirmationText: { flex: 1, color: colors.saltMuted, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  confirmationText: { flex: 1, color: colors.saltMuted, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.4 },
   switchRow: {
     minHeight: 56,
     flexDirection: 'row',
@@ -3110,8 +4164,8 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   switchCopy: { flex: 1, minWidth: 0 },
-  switchLabel: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '600' },
-  switchDescription: { color: colors.kelp, fontSize: 12, lineHeight: 18, marginTop: 2 },
+  switchLabel: { color: colors.salt, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  switchDescription: { color: colors.kelp, fontSize: 14, lineHeight: 20, marginTop: 2 },
   declarationField: {
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
@@ -3121,59 +4175,123 @@ const styles = StyleSheet.create({
   declarationOptions: { flexDirection: 'row', gap: 8, marginTop: 5 },
   declarationOption: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.lineStrong,
-    borderRadius: 5,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
   declarationOptionActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
   declarationOptionDisabled: { opacity: 0.35 },
-  declarationOptionText: { color: colors.saltMuted, fontSize: 13, fontWeight: '700' },
+  declarationOptionText: { color: colors.saltMuted, fontSize: 14, lineHeight: 19, fontWeight: '700' },
   declarationOptionTextActive: { color: colors.salt },
-  declarationRequired: { color: colors.coral, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  declarationRequired: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.45 },
   evidenceNotice: {
-    backgroundColor: colors.harborDeep,
+    backgroundColor: colors.harbor,
     borderLeftWidth: 3,
     borderLeftColor: colors.kelp,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 4,
   },
-  evidenceNoticeTitle: { color: colors.saltMuted, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  evidenceNoticeText: { color: colors.kelp, fontSize: 13, lineHeight: 19 },
-  readOnlyNotice: { backgroundColor: colors.petrol, borderWidth: 1, borderColor: colors.kelpDeep, borderRadius: 5, padding: 16, gap: 6 },
-  readOnlyCode: { color: colors.kelp, fontSize: 10, fontWeight: '900', letterSpacing: 1.2 },
+  evidenceNoticeTitle: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.5 },
+  evidenceNoticeText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
+  readOnlyNotice: { backgroundColor: colors.petrol, borderWidth: 1, borderColor: colors.kelpDeep, borderRadius: 14, padding: 16, gap: 6 },
+  readOnlyCode: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.6 },
   readOnlyTitle: { color: colors.salt, fontSize: 18, lineHeight: 24, fontWeight: '700' },
   manifestTable: { borderTopWidth: 1, borderTopColor: colors.lineStrong },
   manifestRow: { flexDirection: 'row', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 10 },
-  manifestLabel: { flex: 1, color: colors.kelp, fontSize: 11, lineHeight: 17, fontWeight: '700', textTransform: 'uppercase' },
-  manifestValue: { flex: 1.2, color: colors.salt, fontSize: 12, lineHeight: 17, fontWeight: '700', textAlign: 'right' },
+  manifestLabel: { flex: 1, color: colors.kelp, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  manifestValue: { flex: 1.2, color: colors.salt, fontSize: 14, lineHeight: 20, fontWeight: '700', textAlign: 'right' },
   resultRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 11 },
   resultCopy: { flex: 1, minWidth: 0, gap: 3 },
   resultMarket: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  resultReason: { color: colors.saltMuted, fontSize: 13, lineHeight: 19 },
-  traceMeta: { color: colors.kelp, fontSize: 11, lineHeight: 16 },
-  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 3, paddingHorizontal: 8, paddingVertical: 6 },
+  resultReason: { color: colors.saltMuted, fontSize: 14, lineHeight: 20 },
+  traceMeta: { color: colors.kelp, fontSize: 12, lineHeight: 17 },
+  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 16, paddingHorizontal: 9, paddingVertical: 6 },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
-  resultStatus: { fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
+  resultStatus: { fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.35 },
   marketRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 10 },
+  marketGrid: { gap: 10 },
+  marketGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
+  marketRuleCard: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 14,
+    backgroundColor: colors.harbor,
+    padding: 14,
+    gap: 10,
+  },
+  marketRuleCardTablet: { flexBasis: '48%', flexGrow: 1, minWidth: 320 },
+  marketRuleHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   marketCopy: { flex: 1, minWidth: 0 },
   marketLabel: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  marketName: { color: colors.kelp, fontSize: 12, lineHeight: 18 },
+  marketName: { color: colors.kelp, fontSize: 14, lineHeight: 20 },
   marketValue: { color: colors.saltMuted, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  marketNotes: { color: colors.saltMuted, fontSize: 14, lineHeight: 20, fontStyle: 'italic' },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  statusBadge: {
+    minHeight: 28,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  statusBadgeText: { fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.2 },
+  factGrid: { gap: 9 },
+  factGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
+  factTile: {
+    minHeight: 82,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 12,
+    backgroundColor: colors.harbor,
+    padding: 12,
+    gap: 7,
+    justifyContent: 'space-between',
+  },
+  factTileTablet: { flexBasis: '23%', flexGrow: 1, minWidth: 190 },
+  factValue: { color: colors.salt, fontSize: 14, lineHeight: 20, fontWeight: '700' },
   infoRow: { borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 10, gap: 5 },
-  infoLabel: { color: colors.kelp, fontSize: 10, fontWeight: '800', letterSpacing: 1.1, textTransform: 'uppercase' },
+  infoLabel: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.55 },
   infoValue: { color: colors.salt, fontSize: 14, lineHeight: 21, flexWrap: 'wrap' },
   traceEntry: {
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: 5,
-    backgroundColor: colors.harborDeep,
-    padding: 12,
+    borderRadius: 12,
+    backgroundColor: colors.harbor,
+    padding: 14,
     gap: 10,
+  },
+  recordHeading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
+  recordHeadingCopy: { flex: 1, minWidth: 190, gap: 3 },
+  recordTitle: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
+  dossierTwinGrid: { gap: 16 },
+  dossierTwinGridTablet: { flexDirection: 'row', alignItems: 'flex-start' },
+  dossierTwinItem: { flex: 1, minWidth: 0 },
+  reportActionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  reportActionButton: { flexGrow: 1, flexBasis: 180, minWidth: 160 },
+  unanchoredPanel: {
+    borderWidth: 1,
+    borderColor: colors.trafficYellow,
+    borderRadius: 12,
+    backgroundColor: colors.harbor,
+    padding: 12,
+    gap: 9,
+  },
+  inlineWarning: {
+    borderWidth: 1,
+    borderColor: colors.trafficYellow,
+    borderRadius: 10,
+    backgroundColor: colors.harbor,
+    padding: 12,
   },
   analysisEntry: {
     borderLeftWidth: 2,
@@ -3181,19 +4299,20 @@ const styles = StyleSheet.create({
     paddingLeft: 11,
     gap: 9,
   },
-  analysisTitle: { color: colors.coral, fontSize: 11, lineHeight: 16, fontWeight: '900', letterSpacing: 1 },
-  warningText: { color: colors.coral, fontSize: 13, lineHeight: 19 },
+  analysisTitle: { color: colors.coral, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.5 },
+  warningText: { color: colors.coral, fontSize: 14, lineHeight: 20 },
   monoText: { fontFamily: Platform.select({ ios: 'Courier', android: 'monospace', default: 'monospace' }), fontSize: 12 },
-  qrFrame: { alignSelf: 'center', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.lineStrong, backgroundColor: colors.harborDeep, padding: 12 },
+  qrFrame: { alignSelf: 'center', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 14, backgroundColor: colors.harbor, padding: 12 },
   qrImage: { width: 176, height: 176, backgroundColor: '#FFFFFF' },
-  qrCaption: { color: colors.kelp, fontSize: 9, fontWeight: '800', letterSpacing: 1 },
+  qrCaption: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.45 },
   emptyText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
-  message: { borderWidth: 1, borderRadius: 5, paddingHorizontal: 13, paddingVertical: 11, gap: 3 },
+  message: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, gap: 3 },
   messageError: { backgroundColor: colors.petrol, borderColor: colors.coral },
   messageSuccess: { backgroundColor: colors.petrol, borderColor: colors.kelpDeep },
-  messageCode: { color: colors.kelp, fontSize: 9, fontWeight: '900', letterSpacing: 1.2 },
+  messageCode: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.55 },
   messageText: { color: colors.salt, fontSize: 14, lineHeight: 20 },
   footer: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 14, gap: 3 },
-  footerMark: { color: colors.kelp, fontSize: 9, fontWeight: '900', letterSpacing: 1.1 },
-  footerText: { color: colors.saltMuted, fontSize: 12, lineHeight: 18 },
-});
+  footerMark: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.5 },
+  footerText: { color: colors.saltMuted, fontSize: 14, lineHeight: 20 },
+  });
+}

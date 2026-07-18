@@ -237,6 +237,12 @@ export function DashboardShell() {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => setSuccess(null), 4000);
+    return () => clearTimeout(timer);
+  }, [success]);
+
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [companyForm, setCompanyForm] = useState({ name: '', taxId: '', country: 'EC' });
   const [lotForm, setLotForm] = useState(defaultLotForm);
@@ -709,10 +715,6 @@ export function DashboardShell() {
                 <button className="button" type="submit" disabled={isPending}>
                   {isPending ? 'Procesando…' : 'Abrir manifiesto'}
                 </button>
-                <p className="message">
-                  Las cuentas se crean desde una sesión administrativa. El alta inicial se
-                  realiza fuera del navegador con el secreto de arranque.
-                </p>
               </fieldset>
             </form>
 
@@ -1374,7 +1376,7 @@ function LotTraceDetail({
               <div className="report-record-list">
                 {trace.reports.map((report) => {
                   const links = reportLinks[report.id];
-                  const publicReportUrl = links?.publicReportUrl ?? publicReportUrlFromQrData(report.qrData);
+                  const publicReportUrl = links?.publicReportUrl ?? resolvePublicReportUrl(report.qrData);
                   const reportUrl = links?.reportUrl ?? null;
                   const transactionUrl = safeExternalUrl(report.blockchainAnchor?.txUrl ?? null);
                   return (
@@ -1846,6 +1848,23 @@ function publicReportUrlFromQrData(qrData: string) {
   } catch {
     return null;
   }
+}
+
+function resolvePublicReportUrl(qrData: string) {
+  const url = publicReportUrlFromQrData(qrData);
+  if (!url) return null;
+  if (typeof window === 'undefined') return url;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+      parsed.protocol = window.location.protocol;
+      parsed.host = window.location.host;
+      return parsed.toString();
+    }
+  } catch {
+    // fallback to original
+  }
+  return url;
 }
 
 function safeExternalUrl(value: string | null | undefined) {
