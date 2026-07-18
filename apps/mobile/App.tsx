@@ -39,7 +39,7 @@ import { hasExactApiOrigin, resolveApiConfiguration } from './src/api-config';
 import { getInferenceAvailability } from './src/ml/inference';
 
 type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
-type AuthenticatedMode = 'overview' | 'inspection' | 'health' | 'evidence';
+type AuthenticatedMode = 'overview' | 'inspection' | 'health' | 'evidence' | 'profile';
 type InspectionStage = 'lot' | 'photo' | 'findings' | 'review';
 type ReportActionKind = 'public' | 'pdf' | 'explorer' | 'anchor';
 type StatusTone = 'green' | 'yellow' | 'red' | 'neutral';
@@ -1248,22 +1248,22 @@ function PristinoApp() {
             keyboardShouldPersistTaps="handled"
           >
             <View style={[styles.content, width >= 720 ? styles.contentTablet : null]}>
-              <AppHeader apiUrl={apiUrl} pendingCount={pendingCount} />
-
-              {error || success ? (
-                <MotionPanel key={error ?? success} reduceMotion={reduceMotion}>
-                  <View
-                    style={[styles.message, error ? styles.messageError : styles.messageSuccess]}
-                    accessibilityLiveRegion={error ? 'assertive' : 'polite'}
-                    accessibilityRole={error ? 'alert' : undefined}
-                  >
-                    <Text style={styles.messageCode}>{error ? 'ATENCIÓN' : 'REGISTRO'}</Text>
-                    <Text style={styles.messageText}>{error ?? success}</Text>
-                  </View>
-                </MotionPanel>
-              ) : null}
+              <AppHeader pendingCount={pendingCount} />
 
               {!token || !me ? (
+                <>
+                {error || success ? (
+                  <MotionPanel key={error ?? success} reduceMotion={reduceMotion}>
+                    <View
+                      style={[styles.message, error ? styles.messageError : styles.messageSuccess]}
+                      accessibilityLiveRegion={error ? 'assertive' : 'polite'}
+                      accessibilityRole={error ? 'alert' : undefined}
+                    >
+                      <Text style={styles.messageCode}>{error ? 'ATENCIÓN' : 'REGISTRO'}</Text>
+                      <Text style={styles.messageText}>{error ?? success}</Text>
+                    </View>
+                  </MotionPanel>
+                ) : null}
                 <View style={[styles.authLayout, isCompact ? styles.stackLayout : null]}>
                   <View style={styles.authPrimary}>
                     <Card code="ACCESO" title="Ingreso de personal autorizado">
@@ -1329,17 +1329,9 @@ function PristinoApp() {
                     </Card>
                   </View>
                 </View>
+                </>
               ) : (
                 <>
-                  <SessionBar
-                    me={me}
-                    pendingCount={pendingCount}
-                    onSync={handleSyncPending}
-                    onLogout={handleLogout}
-                    isPending={isPending}
-                    canWrite={canWrite}
-                    reduceMotion={reduceMotion}
-                  />
 
                   <MotionPanel key={activeMode} reduceMotion={reduceMotion}>
                     {activeMode === 'overview' ? (
@@ -1958,6 +1950,18 @@ function PristinoApp() {
                       ) : null}
                     </View>
                   ) : null}
+
+                  {activeMode === 'profile' ? (
+                    <ProfileView
+                      me={me}
+                      pendingCount={pendingCount}
+                      onSync={handleSyncPending}
+                      onLogout={handleLogout}
+                      isPending={isPending}
+                      canWrite={canWrite}
+                      reduceMotion={reduceMotion}
+                    />
+                  ) : null}
                 </MotionPanel>
               </>
             )}
@@ -1981,15 +1985,8 @@ function PristinoApp() {
   );
 }
 
-function AppHeader({ apiUrl, pendingCount }: { apiUrl: string; pendingCount: number }) {
+function AppHeader({ pendingCount }: { pendingCount: number }) {
   const { colors, mode, styles, toggleTheme } = useTheme();
-  let hostname = 'API no configurada';
-  let isSecure = false;
-  try {
-    const endpoint = new URL(apiUrl);
-    hostname = endpoint.host;
-    isSecure = endpoint.protocol === 'https:';
-  } catch {}
   const themeLabel = mode === 'light' ? 'Tema oscuro' : 'Tema claro';
 
   return (
@@ -2002,6 +1999,11 @@ function AppHeader({ apiUrl, pendingCount }: { apiUrl: string; pendingCount: num
           <Text style={styles.title}>Pristino</Text>
           <Text style={styles.subtitle}>Trazabilidad sanitaria y operación de campo</Text>
         </View>
+        {pendingCount > 0 ? (
+          <View style={styles.queueBadge}>
+            <Text style={styles.queueBadgeText}>{pendingCount}</Text>
+          </View>
+        ) : null}
         <Pressable
           style={({ pressed }) => [
             styles.themeToggle,
@@ -2015,35 +2017,11 @@ function AppHeader({ apiUrl, pendingCount }: { apiUrl: string; pendingCount: num
           <Text style={styles.themeToggleText}>{themeLabel}</Text>
         </Pressable>
       </View>
-      <View style={styles.environmentBar}>
-        <View style={styles.environmentCell}>
-          <View
-            style={[
-              styles.connectionDot,
-              { backgroundColor: apiUrl ? (isSecure ? colors.trafficGreen : colors.trafficYellow) : colors.trafficRed },
-            ]}
-          />
-          <View style={styles.connectionCopy}>
-            <Text style={styles.connectionTitle}>
-              {apiUrl ? (isSecure ? 'Conexión segura desplegada' : 'Conexión configurada') : 'Configuración pendiente'}
-            </Text>
-            <Text style={styles.environmentValue} selectable numberOfLines={1}>
-              {hostname}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.queueCell}>
-          <Text style={styles.environmentLabel}>Cola local</Text>
-          <Text style={styles.queueValue}>
-            {pendingCount === 1 ? '1 pendiente' : `${pendingCount} pendientes`}
-          </Text>
-        </View>
-      </View>
     </View>
   );
 }
 
-function SessionBar({
+function ProfileView({
   me,
   pendingCount,
   onSync,
@@ -2062,13 +2040,29 @@ function SessionBar({
 }) {
   const { styles } = useTheme();
   return (
-    <Card code={`SESIÓN / ${formatRole(me.role).toUpperCase()}`} title={me.name} compact>
-      <View style={styles.sessionMeta}>
+    <View style={styles.modeStack}>
+      <ModeHeading
+        eyebrow="PERFIL"
+        title={me.name}
+        description="Información de la sesión activa y sincronización de datos."
+      />
+      <Card code="SESIÓN" title="Detalles de la cuenta">
         <View style={styles.sessionIdentity}>
           <Text style={styles.sessionCompany}>{me.company?.name ?? 'Sin empresa asignada'}</Text>
           <Text style={styles.sessionEmail} selectable>{me.email}</Text>
         </View>
-        <View style={styles.sessionActions}>
+        <InfoRow label="Rol" value={formatRole(me.role)} />
+        <InfoRow label="ID" value={me.id} selectable mono />
+      </Card>
+      <Card code="SINCRONIZACIÓN" title="Cola local">
+        <View style={styles.syncContent}>
+          <Text style={styles.syncCount}>
+            {pendingCount === 0
+              ? 'No hay inspecciones pendientes de sincronizar.'
+              : pendingCount === 1
+                ? '1 inspección pendiente de sincronizar.'
+                : `${pendingCount} inspecciones pendientes de sincronizar.`}
+          </Text>
           {canWrite ? (
             <ActionButton
               label={pendingCount > 0 ? `Sincronizar (${pendingCount})` : 'Sincronizar'}
@@ -2079,18 +2073,19 @@ function SessionBar({
               compact
               reduceMotion={reduceMotion}
             />
-          ) : null}
-          <ActionButton
-            label="Cerrar sesión"
-            onPress={onLogout}
-            disabled={isPending}
-            variant="quiet"
-            compact
-            reduceMotion={reduceMotion}
-          />
+          ) : (
+            <Text style={styles.helpText}>El rol {formatRole(me.role)} no puede sincronizar registros de escritura.</Text>
+          )}
         </View>
-      </View>
-    </Card>
+      </Card>
+      <ActionButton
+        label="Cerrar sesión"
+        onPress={onLogout}
+        disabled={isPending}
+        variant="quiet"
+        reduceMotion={reduceMotion}
+      />
+    </View>
   );
 }
 
@@ -2099,6 +2094,7 @@ const modeIcons: Record<AuthenticatedMode, string> = {
   inspection: '◇',
   health: '♥',
   evidence: '▣',
+  profile: '◎',
 };
 
 function ModeNavigation({
@@ -2116,6 +2112,7 @@ function ModeNavigation({
     { id: 'inspection', label: 'Inspección' },
     { id: 'health', label: 'Sanidad' },
     { id: 'evidence', label: 'Expediente' },
+    { id: 'profile', label: 'Perfil' },
   ];
 
   return (
@@ -3876,37 +3873,18 @@ function createStyles(colors: ThemeColors) {
   },
   themeTogglePressed: { backgroundColor: colors.petrolPressed, borderColor: colors.coral },
   themeToggleText: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '700', textAlign: 'center' },
-  environmentBar: {
-    flexDirection: 'row',
+  queueBadge: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: colors.coral,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    backgroundColor: colors.petrol,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    gap: 10,
+    justifyContent: 'center',
+    marginRight: 4,
   },
-  environmentCell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  connectionDot: { width: 8, height: 8, borderRadius: 4 },
-  connectionCopy: { flex: 1, minWidth: 0 },
-  connectionTitle: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  queueCell: {
-    minWidth: 82,
-    borderLeftWidth: 1,
-    borderLeftColor: colors.line,
-    paddingLeft: 10,
-    alignItems: 'flex-end',
-  },
-  environmentLabel: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '700' },
-  environmentValue: { color: colors.saltMuted, fontSize: 12, lineHeight: 17 },
-  queueValue: {
-    color: colors.salt,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
+  queueBadgeText: { color: colors.ink, fontSize: 12, lineHeight: 16, fontWeight: '900', textAlign: 'center' },
+  syncContent: { gap: 12 },
+  syncCount: { color: colors.saltMuted, fontSize: 15, lineHeight: 23 },
   authLayout: { flexDirection: 'row', alignItems: 'flex-start', gap: 16 },
   authPrimary: { flex: 1.25, minWidth: 0 },
   authSecondary: { flex: 0.75, minWidth: 0 },
