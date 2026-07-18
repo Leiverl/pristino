@@ -9,7 +9,7 @@ export function getInferenceAvailability(): InferenceAvailability {
   if (!manifest.wssv.validated || !manifest.metabisulfite.validated) {
     return {
       available: false,
-      reason: 'Los modelos aun no tienen artefactos validados. Use entrada manual y confirmacion de laboratorio.',
+      reason: 'Los modelos aún no tienen artefactos validados. Usa entrada manual y confirmación de laboratorio.',
     };
   }
 

@@ -1,20 +1,25 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
+import type { Metadata } from 'next';
+import { Geist, Geist_Mono } from 'next/font/google';
+import './globals.css';
 
 const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
+  variable: '--font-geist-sans',
+  subsets: ['latin'],
 });
 
 const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  variable: '--font-geist-mono',
+  subsets: ['latin'],
 });
 
 export const metadata: Metadata = {
-  title: "Pristino Dashboard",
-  description: "Control pre-exportacion y trazabilidad sanitaria para lotes de camaron.",
+  title: {
+    default: 'Prístino | Control de exportación',
+    template: '%s | Prístino',
+  },
+  description:
+    'Control preexportación, evidencia sanitaria y trazabilidad de lotes de camarón.',
+  applicationName: 'Prístino',
 };
 
 export default function RootLayout({
@@ -23,13 +28,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-      <html
-        lang="es"
-        className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-      >
-      <body className="min-h-full bg-[var(--background)] text-[var(--foreground)] flex flex-col">
-        {children}
-      </body>
+    <html
+      lang="es"
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+    >
+      <body>{children}</body>
     </html>
   );
 }

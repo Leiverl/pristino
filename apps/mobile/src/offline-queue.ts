@@ -42,13 +42,14 @@ export async function initializeOfflineQueue() {
 }
 
 export async function enqueueInspection(
-  inspection: Omit<PendingInspection, 'id' | 'photoId'>,
+  inspection: Omit<PendingInspection, 'id' | 'photoId'> & { photoId?: string | null },
 ) {
   const database = await databasePromise;
   await database.runAsync(
-    'INSERT INTO pending_inspections (lot_id, photo_uri, payload) VALUES (?, ?, ?)',
+    'INSERT INTO pending_inspections (lot_id, photo_uri, photo_id, payload) VALUES (?, ?, ?, ?)',
     inspection.lotId,
     inspection.photoUri,
+    inspection.photoId ?? null,
     JSON.stringify(inspection.payload),
   );
 }
