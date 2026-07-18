@@ -1,5 +1,6 @@
-ultralytics==8.3.169
+ultralytics[export]==8.3.169
 tensorflow==2.19.0
+tf-keras==2.19.0
 pandas==2.3.1
 scikit-learn==1.7.1
 pillow==11.3.0

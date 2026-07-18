@@ -4,6 +4,13 @@ Este directorio contiene pipelines reproducibles, no modelos clinicamente valida
 
 ## WSSV
 
+Notebook listo para Google Colab:
+
+[Abrir Pristino WSSV en Colab](https://colab.research.google.com/github/Leiverl/pristino/blob/main/ml/wssv/pristino_wssv_colab.ipynb)
+
+El notebook acepta una carpeta de Google Drive o un ZIP ya anotado, ejecuta todo el
+pipeline y devuelve un ZIP con pesos, TFLite, metricas, fingerprint y manifiesto.
+
 El dataset debe usar el perfil local WSSV de YOLO mostrado abajo. El preflight admite
 un directorio local por split e imagenes JPEG o PNG; no admite listas, archivos de
 rutas ni URLs. Esta restriccion mantiene el entrenamiento y el fingerprint auditables:
