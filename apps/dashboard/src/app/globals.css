@@ -106,14 +106,14 @@
 html {
   min-width: 320px;
   scroll-behavior: smooth;
-  background: var(--harbor-950);
+  background: var(--page-bg);
 }
 
 body {
   min-height: 100%;
   margin: 0;
-  background: var(--harbor-950);
-  color: var(--salt);
+  background: var(--page-bg);
+  color: var(--text-primary);
   font-family: var(--font-geist-sans), sans-serif;
   text-rendering: optimizeLegibility;
 }
@@ -160,6 +160,7 @@ select {
 
 .app-frame {
   min-height: 100dvh;
+  background: var(--page-bg);
 }
 
 .shell {
