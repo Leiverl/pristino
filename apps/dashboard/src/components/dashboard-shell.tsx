@@ -86,7 +86,7 @@ type AuthResponse = {
   user: User;
 };
 
-type SectionTab = 'lotes' | 'evidencia' | 'mercados' | 'administracion';
+type SectionTab = 'resumen' | 'lotes' | 'evidencia' | 'mercados' | 'administracion';
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ??
@@ -120,7 +120,7 @@ export function DashboardShell() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [activeTab, setActiveTab] = useState<SectionTab>('lotes');
+  const [activeTab, setActiveTab] = useState<SectionTab>('resumen');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'light';
     return (localStorage.getItem('pristino_theme') as 'light' | 'dark') || 'light';
@@ -444,6 +444,7 @@ export function DashboardShell() {
   }
 
   const tabs: Array<{ id: SectionTab; label: string; show: boolean }> = [
+    { id: 'resumen', label: 'Resumen', show: true },
     { id: 'lotes', label: 'Lotes', show: true },
     { id: 'evidencia', label: 'Evidencia', show: true },
     { id: 'mercados', label: 'Mercados', show: true },
@@ -496,43 +497,46 @@ export function DashboardShell() {
       </header>
 
       <main id="contenido" className="shell dashboard-main" aria-busy={isPending}>
-        <section className="overview">
-          <div>
-            <p className="eyebrow">Manifiesto operativo / Sesión activa</p>
-            <h1>Control de embarque, {me.name.split(' ')[0]}.</h1>
-            <p className="overview__intro">
-              Una lectura consolidada de lotes, inspecciones y reglas de mercado para
-              {me.company?.name ? ` ${me.company.name}` : ' la operación autorizada'}.
-            </p>
-            <TraceRail
-              items={[
-                ['01', 'Lotes', String(lots.length)],
-                ['02', 'Inspecciones', String(inspections.length)],
-                ['03', 'Lab. firmado', String(signedInspections)],
-                ['04', 'Reglas activas', String(activeRules)],
-                ['05', 'Reportes', String(reports)],
-              ]}
-            />
-          </div>
-          <aside className="overview__stamp" aria-label="Ámbito de la sesión">
-            <span className="manifest-code">Ámbito de custodia</span>
-            <strong>{me.company?.name ?? 'Acceso multiempresa'}</strong>
-            <p>
-              {formatRole(me.role)} · {me.isActive ? 'Usuario activo' : 'Usuario inactivo'}
-            </p>
-          </aside>
-        </section>
-
         <StatusMessage error={error} success={success} />
 
-        <section className="stat-grid" aria-label="Resumen de registros">
-          <StatCard label="Empresas visibles" value={companies.length} />
-          <StatCard label="Usuarios visibles" value={users.length} />
-          <StatCard label="Lotes en custodia" value={lots.length} />
-          <StatCard label="Evidencias firmadas" value={signedInspections} />
-        </section>
-
         <div className="tab-content">
+          {activeTab === 'resumen' ? (
+            <div className="tab-panel" id="panel-resumen" role="tabpanel" aria-label="Resumen">
+              <section className="overview">
+                <div>
+                  <p className="eyebrow">Manifiesto operativo / Sesión activa</p>
+                  <h1>Control de embarque, {me.name.split(' ')[0]}.</h1>
+                  <p className="overview__intro">
+                    Una lectura consolidada de lotes, inspecciones y reglas de mercado para
+                    {me.company?.name ? ` ${me.company.name}` : ' la operación autorizada'}.
+                  </p>
+                  <TraceRail
+                    items={[
+                      ['01', 'Lotes', String(lots.length)],
+                      ['02', 'Inspecciones', String(inspections.length)],
+                      ['03', 'Lab. firmado', String(signedInspections)],
+                      ['04', 'Reglas activas', String(activeRules)],
+                      ['05', 'Reportes', String(reports)],
+                    ]}
+                  />
+                </div>
+                <aside className="overview__stamp" aria-label="Ámbito de la sesión">
+                  <span className="manifest-code">Ámbito de custodia</span>
+                  <strong>{me.company?.name ?? 'Acceso multiempresa'}</strong>
+                  <p>
+                    {formatRole(me.role)} · {me.isActive ? 'Usuario activo' : 'Usuario inactivo'}
+                  </p>
+                </aside>
+              </section>
+
+              <section className="stat-grid" aria-label="Resumen de registros">
+                <StatCard label="Empresas visibles" value={companies.length} />
+                <StatCard label="Usuarios visibles" value={users.length} />
+                <StatCard label="Lotes en custodia" value={lots.length} />
+                <StatCard label="Evidencias firmadas" value={signedInspections} />
+              </section>
+            </div>
+          ) : null}
           {activeTab === 'lotes' ? (
             <div className="tab-panel" id="panel-lotes" role="tabpanel" aria-label="Lotes">
               <PanelCard title="Lotes en custodia" description="Registro de carga, origen operativo y estado actual.">
