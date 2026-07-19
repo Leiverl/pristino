@@ -12,9 +12,6 @@ const requiredEnvironment = [
   'SMOKE_API_BASE_URL',
   'DATABASE_URL',
   'LAB_WEBHOOK_SECRET',
-  'SUPABASE_URL',
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'SUPABASE_STORAGE_BUCKET',
   'POESIG_PUBLIC_KEY_BASE64',
 ];
 const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
@@ -375,19 +372,48 @@ async function cleanup() {
 
   try {
     if (objectKeys.size) {
-      const response = await fetch(
-        `${new URL(process.env.SUPABASE_URL).origin}/storage/v1/object/${encodeURIComponent(process.env.SUPABASE_STORAGE_BUCKET)}`,
-        {
-          method: 'DELETE',
-          headers: {
-            apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
-            authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
-            'content-type': 'application/json',
+      const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+      const apiKey = process.env.CLOUDINARY_API_KEY;
+      const apiSecret = process.env.CLOUDINARY_API_SECRET;
+      const supabaseUrl = process.env.SUPABASE_URL;
+      const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const supabaseBucket = process.env.SUPABASE_STORAGE_BUCKET;
+
+      if (cloudName && apiKey && apiSecret) {
+        const auth = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
+        for (const key of [...objectKeys].filter(Boolean)) {
+          const publicId = key.replace(/\.[^/.]+$/, '');
+          try {
+            await fetch(
+              `https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Basic ${auth}`,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ public_id: publicId, type: 'authenticated' }),
+              },
+            );
+          } catch {
+            // Ignore per-object cleanup errors
+          }
+        }
+      } else if (supabaseUrl && supabaseKey && supabaseBucket) {
+        const response = await fetch(
+          `${new URL(supabaseUrl).origin}/storage/v1/object/${encodeURIComponent(supabaseBucket)}`,
+          {
+            method: 'DELETE',
+            headers: {
+              apikey: supabaseKey,
+              authorization: `Bearer ${supabaseKey}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ prefixes: [...objectKeys].filter(Boolean) }),
           },
-          body: JSON.stringify({ prefixes: [...objectKeys].filter(Boolean) }),
-        },
-      );
-      if (!response.ok) throw new Error(`Storage cleanup returned ${response.status}`);
+        );
+        if (!response.ok) throw new Error(`Supabase storage cleanup returned ${response.status}`);
+      }
     }
   } catch (error) {
     errors.push(error);

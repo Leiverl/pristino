@@ -71,9 +71,6 @@ function validateProductionEnvironment() {
     'CORS_ORIGINS',
     'PUBLIC_REPORT_BASE_URL',
     'LAB_WEBHOOK_SECRET',
-    'SUPABASE_URL',
-    'SUPABASE_SERVICE_ROLE_KEY',
-    'SUPABASE_STORAGE_BUCKET',
   ];
   const missing = requiredSecrets.filter((name) => !process.env[name]);
 
@@ -95,7 +92,28 @@ function validateProductionEnvironment() {
     }
   }
 
-  if (!process.env.SUPABASE_URL?.startsWith('https://')) {
+  const hasCloudinary = !!(
+    process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+  );
+  const hasSupabase = !!(
+    process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
+
+  if (!hasCloudinary && !hasSupabase) {
+    throw new Error(
+      'Either Cloudinary (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) or Supabase (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_STORAGE_BUCKET) must be configured in production.',
+    );
+  }
+
+  if (hasCloudinary && process.env.CLOUDINARY_CLOUD_NAME) {
+    if (!/^[a-z0-9]+$/.test(process.env.CLOUDINARY_CLOUD_NAME)) {
+      throw new Error('CLOUDINARY_CLOUD_NAME is invalid.');
+    }
+  }
+
+  if (hasSupabase && !process.env.SUPABASE_URL?.startsWith('https://')) {
     throw new Error('SUPABASE_URL must use HTTPS in production.');
   }
 

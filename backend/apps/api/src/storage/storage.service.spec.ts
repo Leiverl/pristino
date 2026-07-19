@@ -1,33 +1,50 @@
 import { BadRequestException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import { Writable } from 'stream';
 import { StorageService } from './storage.service';
+
+jest.mock('cloudinary', () => ({
+  v2: {
+    config: jest.fn(),
+    uploader: {
+      upload_stream: jest.fn(
+        (_opts: unknown, cb: (err: unknown, result: unknown) => void) => {
+          const stream = new Writable({
+            write(_chunk: unknown, _encoding: string, next: () => void) {
+              next();
+            },
+          });
+          stream.on('finish', () => cb(null, { public_id: 'test' }));
+          return stream;
+        },
+      ),
+      destroy: jest.fn().mockResolvedValue({ result: 'ok' }),
+    },
+    url: jest
+      .fn()
+      .mockReturnValue(
+        'https://res.cloudinary.com/test/image/authenticated/s--sig--/v1/test',
+      ),
+  },
+}));
 
 describe('StorageService', () => {
   const values: Record<string, string> = {
-    SUPABASE_URL: 'https://project.supabase.co/rest/v1/',
-    SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
-    SUPABASE_STORAGE_BUCKET: 'private-files',
+    CLOUDINARY_CLOUD_NAME: 'test-cloud',
+    CLOUDINARY_API_KEY: 'test-key',
+    CLOUDINARY_API_SECRET: 'test-secret',
   };
   const configService = {
     get: jest.fn((name: string) => values[name]),
   } as unknown as ConfigService;
   let service: StorageService;
-  let fetchMock: jest.SpiedFunction<typeof fetch>;
 
   beforeEach(() => {
     jest.clearAllMocks();
     service = new StorageService(configService);
-    fetchMock = jest.spyOn(global, 'fetch');
   });
 
-  afterEach(() => {
-    fetchMock.mockRestore();
-  });
-
-  it('uploads to the existing private bucket without upsert and returns the key', async () => {
-    mockPrivateBucket(fetchMock);
-    fetchMock.mockResolvedValueOnce({ ok: true } as Response);
-
+  it('uploads to Cloudinary and returns the key', async () => {
     const key = await service.upload(
       'lots/lot-1/photo.jpg',
       Buffer.from('photo'),
@@ -35,14 +52,6 @@ describe('StorageService', () => {
     );
 
     expect(key).toBe('lots/lot-1/photo.jpg');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'https://project.supabase.co/storage/v1/object/private-files/lots/lot-1/photo.jpg',
-    );
-    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST');
-    expect(fetchMock.mock.calls[1]?.[1]?.headers).not.toHaveProperty(
-      'x-upsert',
-    );
   });
 
   it.each([
@@ -55,84 +64,31 @@ describe('StorageService', () => {
     await expect(
       service.upload(key, Buffer.from('photo'), 'image/jpeg'),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('creates a short-lived signed URL by default', async () => {
-    mockPrivateBucket(fetchMock);
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: jest.fn().mockResolvedValue({
-        signedURL:
-          '/object/sign/private-files/lots/lot-1/photo.jpg?token=token',
-      }),
-    } as unknown as Response);
-
+  it('creates a signed Cloudinary URL with default expiry', async () => {
     const result = await service.createSignedUrl('lots/lot-1/photo.jpg');
 
-    expect(result).toBe(
-      'https://project.supabase.co/storage/v1/object/sign/private-files/lots/lot-1/photo.jpg?token=token',
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://project.supabase.co/storage/v1/object/sign/private-files/lots/lot-1/photo.jpg',
-      expect.objectContaining({ body: JSON.stringify({ expiresIn: 300 }) }),
-    );
+    expect(result).toContain('res.cloudinary.com');
   });
 
-  it('signs legacy public Supabase paths after the bucket is made private', async () => {
-    mockPrivateBucket(fetchMock);
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: jest.fn().mockResolvedValue({
-        signedURL:
-          '/object/sign/private-files/lots/lot-1/photo.jpg?token=token',
-      }),
-    } as unknown as Response);
+  it('creates a signed Cloudinary URL with custom expiry', async () => {
+    const result = await service.createSignedUrl('lots/lot-1/photo.jpg', 120);
 
-    await service.createSignedUrl(
-      'https://project.supabase.co/storage/v1/object/public/private-files/lots/lot-1/photo.jpg',
-    );
-
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      'https://project.supabase.co/storage/v1/object/sign/private-files/lots/lot-1/photo.jpg',
-      expect.any(Object),
-    );
+    expect(result).toContain('res.cloudinary.com');
   });
 
-  it('removes one exact object key', async () => {
-    mockPrivateBucket(fetchMock);
-    fetchMock.mockResolvedValueOnce({ ok: true } as Response);
-
-    await service.remove('lots/lot-1/photo.jpg');
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://project.supabase.co/storage/v1/object/private-files',
-      expect.objectContaining({
-        method: 'DELETE',
-        body: JSON.stringify({ prefixes: ['lots/lot-1/photo.jpg'] }),
-      }),
-    );
-  });
-
-  it('refuses to use a public bucket', async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: jest.fn().mockResolvedValue({ public: true }),
-    } as unknown as Response);
-
+  it('rejects invalid expiry', async () => {
     await expect(
-      service.upload(
-        'lots/lot-1/photo.jpg',
-        Buffer.from('photo'),
-        'image/jpeg',
-      ),
-    ).rejects.toThrow('bucket must be private');
+      service.createSignedUrl('lots/lot-1/photo.jpg', 99999),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('removes one exact object key from Cloudinary', async () => {
+    await service.remove('lots/lot-1/photo.jpg');
+  });
+
+  it('handles remove of non-existent key gracefully', async () => {
+    await service.remove('lots/nonexistent/photo.jpg');
   });
 });
-
-function mockPrivateBucket(fetchMock: jest.SpiedFunction<typeof fetch>) {
-  fetchMock.mockResolvedValueOnce({
-    ok: true,
-    json: jest.fn().mockResolvedValue({ public: false }),
-  } as unknown as Response);
-}

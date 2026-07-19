@@ -4,8 +4,10 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { v2 as cloudinary } from 'cloudinary';
 import { access, mkdir, unlink, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
+import { Writable } from 'stream';
 
 const DEFAULT_SIGNED_URL_EXPIRY_SECONDS = 300;
 const MAX_SIGNED_URL_EXPIRY_SECONDS = 3600;
@@ -15,12 +17,21 @@ const SAFE_OBJECT_KEY =
 
 @Injectable()
 export class StorageService {
+  private cloudinaryInitialized = false;
   private bucketVerification?: Promise<void>;
 
   constructor(private readonly configService: ConfigService) {}
 
   async upload(key: string, data: Buffer, contentType: string) {
     assertSafeObjectKey(key);
+    const cloudinaryConfig = this.getCloudinaryConfig();
+
+    if (cloudinaryConfig) {
+      this.initCloudinary(cloudinaryConfig);
+      await this.cloudinaryUpload(this.keyToPublicId(key), data);
+      return key;
+    }
+
     const config = this.getSupabaseConfig();
 
     if (config) {
@@ -64,6 +75,20 @@ export class StorageService {
       await access(this.getLocalFilePath(key));
       const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
       return `local://${encodePath(key)}?expires=${expiresAt}`;
+    }
+
+    const cloudinaryConfig = this.getCloudinaryConfig();
+
+    if (cloudinaryConfig) {
+      this.initCloudinary(cloudinaryConfig);
+      const publicId = this.keyToPublicId(key);
+      const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
+      return cloudinary.url(publicId, {
+        type: 'authenticated',
+        sign_url: true,
+        expires_at: expiresAt,
+        secure: true,
+      });
     }
 
     const config = this.getSupabaseConfig();
@@ -121,6 +146,18 @@ export class StorageService {
       return;
     }
 
+    const cloudinaryConfig = this.getCloudinaryConfig();
+
+    if (cloudinaryConfig) {
+      this.initCloudinary(cloudinaryConfig);
+      const publicId = this.keyToPublicId(key);
+      await cloudinary.uploader.destroy(publicId, {
+        type: 'authenticated',
+        resource_type: 'image',
+      });
+      return;
+    }
+
     const config = this.getSupabaseConfig();
     if (!config) {
       this.assertLocalFallbackAllowed();
@@ -143,6 +180,67 @@ export class StorageService {
         'Could not remove file from Supabase Storage.',
       );
     }
+  }
+
+  private getCloudinaryConfig() {
+    const cloudName = this.configService.get<string>('CLOUDINARY_CLOUD_NAME');
+    const apiKey = this.configService.get<string>('CLOUDINARY_API_KEY');
+    const apiSecret = this.configService.get<string>('CLOUDINARY_API_SECRET');
+
+    if (!cloudName || !apiKey || !apiSecret) {
+      return null;
+    }
+
+    return { cloudName, apiKey, apiSecret };
+  }
+
+  private initCloudinary(config: {
+    cloudName: string;
+    apiKey: string;
+    apiSecret: string;
+  }) {
+    if (this.cloudinaryInitialized) return;
+    cloudinary.config({
+      cloud_name: config.cloudName,
+      api_key: config.apiKey,
+      api_secret: config.apiSecret,
+    });
+    this.cloudinaryInitialized = true;
+  }
+
+  private cloudinaryUpload(publicId: string, data: Buffer) {
+    return new Promise<void>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          public_id: publicId,
+          type: 'authenticated',
+          resource_type: 'auto',
+        },
+        (error) => {
+          if (error) {
+            reject(
+              new InternalServerErrorException('Cloudinary upload failed.'),
+            );
+          } else {
+            resolve();
+          }
+        },
+      );
+
+      if (stream instanceof Writable) {
+        stream.end(data);
+      } else {
+        reject(
+          new InternalServerErrorException(
+            'Cloudinary upload stream is not writable.',
+          ),
+        );
+      }
+    });
+  }
+
+  private keyToPublicId(key: string): string {
+    return key.replace(/\.[^/.]+$/, '');
   }
 
   private getSupabaseConfig() {
@@ -212,7 +310,7 @@ export class StorageService {
   private assertLocalFallbackAllowed() {
     if (process.env.NODE_ENV === 'production') {
       throw new InternalServerErrorException(
-        'Supabase Storage is not configured.',
+        'Cloud storage is not configured.',
       );
     }
   }

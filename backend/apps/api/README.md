@@ -6,7 +6,7 @@ API REST NestJS para Pristino. Procesa autenticación JWT, CRUD de lotes e inspe
 
 - Node 24, npm 11
 - PostgreSQL 15+ (Supabase)
-- Supabase Storage (bucket `pristino-files`)
+- Cloudinary (storage de fotos y PDFs) o Supabase Storage como fallback
 
 ## Variables de entorno
 
@@ -20,9 +20,12 @@ Ver `.env.example` en la raíz del repositorio. Variables principales:
 | `JWT_REFRESH_SECRET` | Firma de refresh token (>= 32 caracteres) |
 | `CORS_ORIGINS` | Orígenes permitidos separados por coma |
 | `PUBLIC_REPORT_BASE_URL` | Base URL del visor público de reportes |
-| `SUPABASE_URL` | URL del proyecto Supabase |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service role key de Supabase |
-| `SUPABASE_STORAGE_BUCKET` | Bucket de Storage |
+| `CLOUDINARY_CLOUD_NAME` | Cloud name de Cloudinary |
+| `CLOUDINARY_API_KEY` | API Key de Cloudinary |
+| `CLOUDINARY_API_SECRET` | API Secret de Cloudinary |
+| `SUPABASE_URL` | URL del proyecto Supabase (fallback si no hay Cloudinary) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key de Supabase (fallback) |
+| `SUPABASE_STORAGE_BUCKET` | Bucket de Storage (fallback) |
 | `LAB_WEBHOOK_SECRET` | Secreto HMAC para webhook de laboratorio |
 | `BOOTSTRAP_SECRET` | Secreto para registro del primer admin |
 | `BLOCKCHAIN_METHOD` | `POESIG` o `POLYGON` |
