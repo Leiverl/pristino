@@ -1,0 +1,40 @@
+# Dependencies and generated build output
+node_modules/
+coverage/
+dist/
+.turbo/
+.next/
+.expo/
+.expo-shared/
+web-build/
+.uploads/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+credentials.json
+
+# Generated native projects (EAS runs Expo Prebuild)
+/ios
+/android
+
+# Local tooling and temporary artifacts
+.codex-tmp/
+*.log
+*.tsbuildinfo
+**/__pycache__/
+ml/artifacts/
+ml/data/
+
+# Proposal documents are not part of the mobile application
+*.docx
+*.pdf
+INNOVA26_*.txt

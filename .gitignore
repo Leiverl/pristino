@@ -17,6 +17,11 @@ backend/apps/worker/dist/
 *.log
 .uploads/
 
+# Local Codex work and proposal artifacts
+.codex-tmp/
+*.docx
+INNOVA26_*.txt
+
 ml/artifacts/
 ml/data/
 ml/**/__pycache__/
