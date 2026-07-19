@@ -1,26 +1,46 @@
 # Pristino
 
-Control pre-exportacion y trazabilidad sanitaria para lotes de camaron.
+Control preexportación y trazabilidad sanitaria para lotes de camarón. Inspecciones offline-first, reportes inmutables con anclaje blockchain y visor público de reportes.
 
 ## Aplicaciones
 
-- `apps/mobile`: Expo, captura e inspecciones offline-first.
-- `apps/dashboard`: Next.js, administracion y visor publico de QR.
-- `backend/apps/api`: NestJS REST API.
-- `backend/apps/worker`: mantenimiento programado.
-- `backend/libs/prisma`: esquema PostgreSQL compartido.
-- `ml`: entrenamiento y exportacion de modelos.
+| Paquete | Tecnología | Propósito | Despliegue |
+|---|---|---|---|
+| `apps/mobile` | Expo / React Native 0.86 | Captura offline, inspección, expediente, QR | APK interno vía EAS |
+| `apps/dashboard` | Next.js 16 App Router | Admin, CRUD, trazabilidad, reportes | Vercel |
+| `backend/apps/api` | NestJS | API REST, JWT, webhooks, Storage, anclajes | Railway |
+| `backend/apps/worker` | NestJS | Mantenimiento programado (sesiones vencidas) | Railway |
+| `backend/libs/prisma` | Prisma | Esquema PostgreSQL compartido | — |
+| `ml/` | Python / YOLO / TensorFlow | WSSV y metabisulfito (experimental, desactivado) | — |
+
+## URLs productivas
+
+- **API**: `https://pristino-production.up.railway.app`
+- **Dashboard**: `https://pristino-dashboard.vercel.app`
+- **Worker**: `https://pristino-worker-production.up.railway.app`
+
+## Credenciales DEMO
+
+| Rol | Email | Contraseña |
+|---|---|---|
+| Administrador | `administrador@gmail.com` | `Admin123!` |
+| Supervisor | `supervisor@gmail.com` | `Supervisor123!` |
+| Importador | `importador@gmail.com` | `Importador123!` |
 
 ## Desarrollo
 
 ```bash
 npm ci
 npm run prisma:generate
-npm run dev
+npm run dev            # todos los servicios
+npm run dev:dashboard  # solo dashboard
+npm run dev:mobile     # solo mobile (expo)
+
+# Sembrar datos demo
+npm run demo:seed
 ```
 
-Dashboard y mobile exigen una URL explicita mediante `NEXT_PUBLIC_API_URL` y
-`EXPO_PUBLIC_API_URL`; no usan produccion como fallback.
+Requiere `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_API_URL` y `EXPO_PUBLIC_API_URL` según el paquete.
 
 ## Calidad
 
@@ -31,28 +51,32 @@ npm test
 npm run build
 ```
 
-## Produccion
+## Mobile APK
 
-La base esta alojada en Supabase y el API esta preparado para Railway. Ver `DEPLOY_RAILWAY_SUPABASE.md`.
+```bash
+cd apps/mobile
+npx eas build --profile preview --platform android
+```
 
-API desplegada: `https://pristino-production.up.railway.app`
+Perfil `preview`: APK interno, `EXPO_PUBLIC_API_URL=https://pristino-production.up.railway.app`, autoIncrement.
 
-Swagger queda desactivado por defecto en produccion.
+## Arquitectura
 
-El dashboard está preparado para Vercel. Ver `DEPLOY_VERCEL.md`.
+- **Auth**: JWT + refresh token. Guard global; rutas públicas marcadas con `@Public()`.
+- **Multiempresa**: Aislamiento por `companyId` en servicios (no RLS). Rol `ADMIN` cruza empresas.
+- **Offline**: SQLite local con cola de reintentos. Fotos persistentes en `expo-file-system`.
+- **Reportes inmutables**: Snapshot del lote al generar. Hash SHA-256 del snapshot + PDF. QR vincula `sha256(snapshot + ":" + pdf)`.
+- **Anclajes**: PoESig (firma off-chain) o Polygon (on-chain). Relación hash contenida conservada.
+- **Laboratorio**: Webhook firmado con HMAC. Solo `SIGNED_WEBHOOK` reemplaza cribado manual como evidencia.
+- **Semáforo**: Conservador. RED ante cualquier indicio adverso. GREEN solo con evidencia confiable y reglas vigentes.
 
-Dashboard desplegado: `https://pristino-dashboard.vercel.app`
+## Limitación científica
 
-El avance y los insumos externos pendientes estan documentados en `ESTADO_IMPLEMENTACION.md`.
+El cribado visual de metabisulfito no sustituye análisis químico. ML queda aplazado y desactivado en mobile; los scripts incluidos son experimentales y requieren datasets etiquetados y validación independiente antes de habilitar inferencia.
 
-La aplicacion esta preparada para un piloto controlado de trazabilidad. La
-puesta en uso de esta revision requiere versionar el release, aplicar su nueva
-migracion, desplegar los tres servicios y ejecutar el smoke autorizado primero
-en staging. Hasta aprobar reglas regulatorias y laboratorios, el sistema no
-emite GREEN confiable.
+## Documentos relacionados
 
-## Limitacion Cientifica
-
-El cribado visual de metabisulfito no sustituye analisis quimico. ML queda
-aplazado y desactivado; los scripts incluidos son experimentales y requieren
-datasets etiquetados y validacion independiente antes de habilitar inferencia.
+- `DEPLOY_RAILWAY_SUPABASE.md` — despliegue del backend
+- `DEPLOY_VERCEL.md` — despliegue del dashboard
+- `PLAN_MAESTRO.md` — hoja de ruta aspiracional (herramientas y arquitectura pueden estar obsoletas)
+- `AGENTS.md` — guía para agentes de IA sobre el repositorio

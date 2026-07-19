@@ -1,98 +1,77 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# @pristino/api
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API REST NestJS para Pristino. Procesa autenticación JWT, CRUD de lotes e inspecciones, semáforo de mercados, reportes inmutables, anclaje blockchain y webhook de laboratorio.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Requisitos
 
-## Description
+- Node 24, npm 11
+- PostgreSQL 15+ (Supabase)
+- Supabase Storage (bucket `pristino-files`)
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Variables de entorno
 
-## Project setup
+Ver `.env.example` en la raíz del repositorio. Variables principales:
 
-```bash
-$ npm install
-```
+| Variable | Descripción |
+|---|---|
+| `DATABASE_URL` | PostgreSQL con pooler (PgBouncer) |
+| `DIRECT_URL` | PostgreSQL sin pooler (migraciones) |
+| `JWT_SECRET` | Firma de access token (>= 32 caracteres) |
+| `JWT_REFRESH_SECRET` | Firma de refresh token (>= 32 caracteres) |
+| `CORS_ORIGINS` | Orígenes permitidos separados por coma |
+| `PUBLIC_REPORT_BASE_URL` | Base URL del visor público de reportes |
+| `SUPABASE_URL` | URL del proyecto Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service role key de Supabase |
+| `SUPABASE_STORAGE_BUCKET` | Bucket de Storage |
+| `LAB_WEBHOOK_SECRET` | Secreto HMAC para webhook de laboratorio |
+| `BOOTSTRAP_SECRET` | Secreto para registro del primer admin |
+| `BLOCKCHAIN_METHOD` | `POESIG` o `POLYGON` |
 
-## Compile and run the project
+## Desarrollo
 
 ```bash
-# development
-$ npm run start
+# Desde la raíz del monorepo
+npm run dev:api
 
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+# O directamente
+npm run start:dev
 ```
 
-## Run tests
+El servidor arranca en `http://localhost:3001`.
+
+## Pruebas
 
 ```bash
-# unit tests
-$ npm run test
+# Unitarias
+npm test --workspace @pristino/api
 
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+# Prueba específica
+npm test --workspace @pristino/api -- --runTestsByPath src/semaphore/semaphore.service.spec.ts
 ```
 
-## Deployment
+Las pruebas unitarias simulan dependencias. Las E2E requieren base migrada.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+## Endpoints principales
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+| Método | Ruta | Acceso |
+|---|---|---|
+| POST | `/auth/login` | Público |
+| POST | `/auth/refresh` | Público |
+| POST | `/auth/logout` | Autenticado |
+| GET | `/auth/me` | Autenticado |
+| POST | `/auth/bootstrap` | `x-bootstrap-secret` |
+| GET/POST | `/lots` | Autenticado |
+| GET | `/lots/:id/trace` | Autenticado |
+| POST | `/inspections` | Autenticado (ADMIN/SUPERVISOR) |
+| POST | `/lots/:id/report` | Autenticado (ADMIN/SUPERVISOR) |
+| GET | `/reports/:id` | Autenticado |
+| POST | `/reports/:id/anchor` | Autenticado (ADMIN/SUPERVISOR) |
+| GET | `/public/reports/:hash` | Público |
+| POST | `/lab/webhook` | Webhook firmado |
+| GET | `/health` | Público |
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
+## Producción
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Desplegado en Railway vía `/railway.json`. El predeploy ejecuta migraciones automáticamente.
 
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Swagger desactivado por defecto en producción (variable `SWAGGER_ENABLED=false`).
