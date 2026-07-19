@@ -12,7 +12,8 @@
 - `backend/apps/worker/src/main.ts`: proceso de mantenimiento NestJS independiente, no un hilo en segundo plano del API. Elimina sesiones vencidas al iniciar y cada hora.
 - `backend/libs/prisma/schema.prisma`: solo esquema y herramientas PostgreSQL compartidas. API y worker importan directamente el `@prisma/client` generado.
 - `apps/dashboard/src/app`: dashboard con Next.js App Router. `src/app/public/report/[hash]/page.tsx` es el visor publico de reportes.
-- `apps/mobile/index.ts` registra `App.tsx`; la sincronizacion offline esta en `src/offline-queue.ts`.
+- `apps/mobile/index.ts` registra `App.tsx` monolítico (~4300 líneas): tipos, temas, navegación, vistas, API, cola y componentes en un solo archivo. La sincronización offline está en `src/offline-queue.ts`.
+- La app mobile tiene 5 tabs en la barra inferior: Resumen, Inspección, Sanidad, Expediente y Perfil. El Perfil concentra datos de sesión, sincronización y cierre. La navegación es por estado (`AuthenticatedMode`), no por router.
 - `ml/` contiene infraestructura no validada de entrenamiento y exportacion. Ningun modelo de este repositorio esta aprobado para inferencia en produccion.
 
 ## Preparacion Y Entorno
@@ -35,6 +36,7 @@
 - El dashboard tiene scripts de lint, typecheck y build, pero no de pruebas. Mobile solo tiene typecheck; las pruebas raiz no verifican ninguna de esas aplicaciones.
 - Las pruebas unitarias Nest simulan dependencias y no necesitan servicios reales. Las suites E2E inicializan Prisma real y requieren una base migrada; CI no ejecuta E2E, la verificacion de migraciones desde cero ni el smoke productivo.
 - No uses la suite E2E del worker como verificacion rutinaria: esta obsoleta y el arranque del worker elimina sesiones inmediatamente.
+- `npm run demo:seed` ejecuta `scripts/seed-demo.mjs` que siembra datos DEMO contra la API desplegada. Es idempotente; no necesita Bootstrap.
 
 ## Base De Datos Y Storage
 
@@ -70,3 +72,4 @@
 - El worker Railway debe usar explicitamente el config path `/railway-worker.json`. Si se omite, Railway usa la configuracion raiz del API y despliega el API dentro del servicio worker. La configuracion del worker no ejecuta migraciones.
 - Vercel debe usar `apps/dashboard` como Root Directory y definir `NEXT_PUBLIC_API_URL`; despues de cambiar su dominio, actualiza `CORS_ORIGINS` y `PUBLIC_REPORT_BASE_URL` en el API.
 - En produccion deben existir los secretos del API validados en `main.ts`; los secretos JWT y del webhook de laboratorio requieren al menos 32 caracteres. Swagger solo se desactiva si `SWAGGER_ENABLED` es exactamente la cadena `false`.
+- APK mobile con EAS: `npx eas build --profile preview --platform android` desde `apps/mobile/`. El perfil `preview` usa `autoIncrement: true`, genera APK interno, e inyecta `EXPO_PUBLIC_API_URL`. Requiere `eas-cli` instalado globalmente y sesión iniciada.
