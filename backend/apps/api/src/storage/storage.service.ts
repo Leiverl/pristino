@@ -248,7 +248,7 @@ export class StorageService {
         {
           public_id: publicId,
           type: 'authenticated',
-          resource_type: 'auto',
+          resource_type: 'image',
         },
         (error) => {
           if (error) {

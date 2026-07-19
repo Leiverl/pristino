@@ -56,6 +56,14 @@ describe('StorageService', () => {
     );
 
     expect(key).toBe('lots/lot-1/photo.jpg');
+    expect(cloudinary.uploader.upload_stream).toHaveBeenCalledWith(
+      expect.objectContaining({
+        public_id: 'lots/lot-1/photo',
+        resource_type: 'image',
+        type: 'authenticated',
+      }),
+      expect.any(Function),
+    );
   });
 
   it('trims Cloudinary variables before configuring the SDK', async () => {
