@@ -1,18 +1,33 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { LaboratoryMethodType, LaboratorySamplePart } from '@prisma/client';
+import {
+  LaboratoryEnvironment,
+  LaboratoryMethodType,
+  LaboratorySamplePart,
+} from '@prisma/client';
 import { createHmac } from 'crypto';
 import { WebhooksController } from './webhooks.controller';
 import type { WebhooksService } from './webhooks.service';
 
 describe('WebhooksController', () => {
   const secret = 'a'.repeat(32);
+  const sandboxSecret = 's'.repeat(32);
   const service = {
     receiveLabResult: jest.fn().mockResolvedValue({ received: true }),
   };
   const controller = new WebhooksController(
     service as unknown as WebhooksService,
-    { get: jest.fn().mockReturnValue(secret) } as unknown as ConfigService,
+    {
+      get: jest.fn(
+        (name: string) =>
+          ({
+            LAB_WEBHOOK_SECRET: secret,
+            LAB_ALLOWED_ACCREDITATIONS: 'SAE:SAE-LEN-001',
+            LAB_SANDBOX_ENABLED: 'true',
+            LAB_SANDBOX_WEBHOOK_SECRET: sandboxSecret,
+          })[name],
+      ),
+    } as unknown as ConfigService,
   );
   const dto = {
     inspectionId: 'inspection-1',
@@ -69,6 +84,27 @@ describe('WebhooksController', () => {
       dto,
       nonce,
       expect.stringMatching(/^[a-f0-9]{64}$/),
+      LaboratoryEnvironment.PRODUCTION,
+    );
+  });
+
+  it('routes sandbox signatures to non-production evidence', async () => {
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = sign(timestamp, nonce, rawBody, sandboxSecret);
+
+    await controller.receiveSandboxLabResult(
+      dto,
+      { rawBody } as never,
+      timestamp,
+      nonce,
+      signature,
+    );
+
+    expect(service.receiveLabResult).toHaveBeenCalledWith(
+      dto,
+      nonce,
+      expect.stringMatching(/^[a-f0-9]{64}$/),
+      LaboratoryEnvironment.SANDBOX,
     );
   });
 

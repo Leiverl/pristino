@@ -8,6 +8,7 @@ import {
   LabResultSource,
   LaboratoryAnalyte,
   LaboratoryConcentrationBasis,
+  LaboratoryEnvironment,
   RegulatoryApprovalStatus,
   ResultSource,
   Role,
@@ -139,6 +140,9 @@ export class SemaphoreService {
       inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
       inspection.labWebhookEventId !== null &&
       evidence !== null &&
+      evidence.environment === LaboratoryEnvironment.PRODUCTION &&
+      evidence.accreditationBody !== null &&
+      evidence.accreditationNumber !== null &&
       evidence.webhookEventId === inspection.labWebhookEventId &&
       evidence.certificateRef === inspection.labReportRef &&
       evidence.webhookEvent.eventType === 'lab.result' &&

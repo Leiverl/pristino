@@ -45,6 +45,8 @@ model User {
   recordedHealthChecks WorkerHealthRecord[] @relation("WorkerHealthRecordedBy")
   generatedReports     Report[]             @relation("ReportGeneratedBy")
   authSessions         AuthSession[]
+  approvedMarketRules  MarketRule[]         @relation("MarketRuleApprovedBy")
+  regulatoryReviews    MarketRuleReview[]   @relation("MarketRuleReviewedBy")
 }
 
 model AuthSession {
@@ -207,6 +209,11 @@ enum LaboratoryConcentrationBasis {
   OTHER
 }
 
+enum LaboratoryEnvironment {
+  PRODUCTION
+  SANDBOX
+}
+
 model LaboratoryEvidence {
   id                    String   @id @default(cuid())
   inspectionId          String   @unique
@@ -219,6 +226,7 @@ model LaboratoryEvidence {
   certificateRef        String
   certificateSha256     String
   certificateIssuedAt   DateTime
+  environment           LaboratoryEnvironment @default(PRODUCTION)
   createdAt             DateTime @default(now())
 
   inspection   Inspection           @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
@@ -271,6 +279,12 @@ enum RegulatoryApprovalStatus {
   APPROVED
 }
 
+enum RegulatoryReviewDecision {
+  APPROVED
+  REVOKED
+  INVALIDATED
+}
+
 model MarketRule {
   id                  String                   @id @default(cuid())
   market              Market                   @unique
@@ -283,10 +297,35 @@ model MarketRule {
   sourceUrl           String?
   effectiveAt         DateTime?
   approvalStatus      RegulatoryApprovalStatus @default(UNAPPROVED)
+  approvedAt          DateTime?
+  approvedById        String?
+  approvalSnapshotHash String?
   isActive            Boolean                  @default(true)
   updatedBy           String?
   createdAt           DateTime                 @default(now())
   updatedAt           DateTime                 @updatedAt
+
+  approvedBy User?              @relation("MarketRuleApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  reviews    MarketRuleReview[]
+
+  @@index([approvedById])
+}
+
+model MarketRuleReview {
+  id           String                   @id @default(cuid())
+  marketRuleId String
+  decision     RegulatoryReviewDecision
+  snapshotHash String
+  snapshot     Json
+  rationale    String
+  reviewerId   String
+  reviewedAt   DateTime                 @default(now())
+
+  marketRule MarketRule @relation(fields: [marketRuleId], references: [id], onDelete: Restrict)
+  reviewer   User       @relation("MarketRuleReviewedBy", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([marketRuleId, reviewedAt])
+  @@index([reviewerId])
 }
 
 enum TrafficLight {

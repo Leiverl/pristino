@@ -71,12 +71,42 @@ function validateProductionEnvironment() {
     'CORS_ORIGINS',
     'PUBLIC_REPORT_BASE_URL',
     'LAB_WEBHOOK_SECRET',
+    'LAB_ALLOWED_ACCREDITATIONS',
   ];
   const missing = requiredSecrets.filter((name) => !process.env[name]);
 
   if (missing.length) {
     throw new Error(
       `Missing production environment variables: ${missing.join(', ')}`,
+    );
+  }
+
+  if (process.env.LAB_SANDBOX_ENABLED === 'true') {
+    if (
+      process.env.LAB_SANDBOX_PRODUCTION_CONFIRMATION !==
+      'I_ACCEPT_FICTITIOUS_SANDBOX_DATA'
+    ) {
+      throw new Error(
+        'Production sandbox requires LAB_SANDBOX_PRODUCTION_CONFIRMATION=I_ACCEPT_FICTITIOUS_SANDBOX_DATA.',
+      );
+    }
+    if ((process.env.LAB_SANDBOX_WEBHOOK_SECRET?.length ?? 0) < 32) {
+      throw new Error(
+        'LAB_SANDBOX_WEBHOOK_SECRET must contain at least 32 characters when the sandbox is enabled.',
+      );
+    }
+  }
+
+  const allowedAccreditations = process.env
+    .LAB_ALLOWED_ACCREDITATIONS!.split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (
+    !allowedAccreditations.length ||
+    allowedAccreditations.some((value) => !/^[^:,]+:[^,]+$/.test(value))
+  ) {
+    throw new Error(
+      'LAB_ALLOWED_ACCREDITATIONS must contain comma-separated BODY:NUMBER entries.',
     );
   }
 

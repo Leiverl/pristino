@@ -3,6 +3,7 @@ import {
   LabResultSource,
   LaboratoryAnalyte,
   LaboratoryConcentrationBasis,
+  LaboratoryEnvironment,
   Market,
   RegulatoryApprovalStatus,
   ResultSource,
@@ -55,6 +56,9 @@ function signedInspection(
       id: 'evidence-1',
       webhookEventId: 'event-1',
       certificateRef: 'CERT-001',
+      environment: LaboratoryEnvironment.PRODUCTION,
+      accreditationBody: 'SAE',
+      accreditationNumber: 'SAE-LEN-001',
       webhookEvent: {
         id: 'event-1',
         eventType: 'lab.result',
@@ -116,6 +120,21 @@ describe('SemaphoreService evidence policy', () => {
         labResultSource: LabResultSource.UNVERIFIED_MANUAL,
         labWssvResult: false,
         labMetabisulfite: 20,
+      }),
+      rules: [rule],
+    });
+
+    expect(status.trafficLight).toBe(TrafficLight.YELLOW);
+  });
+
+  it('never treats signed sandbox evidence as analytical proof', () => {
+    const base = signedInspection();
+    const [status] = service.calculateStatuses({
+      inspection: signedInspection({
+        laboratoryEvidence: {
+          ...base.laboratoryEvidence!,
+          environment: LaboratoryEnvironment.SANDBOX,
+        },
       }),
       rules: [rule],
     });

@@ -73,6 +73,7 @@ type PublicReport = {
         certificateRef: string;
         certificateSha256: string;
         certificateIssuedAt: string;
+        environment?: 'PRODUCTION' | 'SANDBOX';
         analyses: Array<{
           analyte: string;
           sampleId: string;
@@ -142,6 +143,9 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
   const inspection = report.lot.inspections[0] ?? null;
   const hasTrustedLabEvidence = Boolean(
     inspection &&
+      inspection.laboratoryEvidence?.environment === 'PRODUCTION' &&
+      inspection.laboratoryEvidence.accreditationBody !== null &&
+      inspection.laboratoryEvidence.accreditationNumber !== null &&
       ((inspection.laboratoryEvidence?.analyses.length ?? 0) > 0 ||
         inspection.effectiveWssvSource === 'LABORATORY' ||
         inspection.effectiveMetabisulfiteSource === 'LABORATORY'),
@@ -275,6 +279,12 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
                 {inspection.laboratoryEvidence ? (
                   <>
                     <DataRow label={t.laboratory} value={`${inspection.laboratoryEvidence.laboratoryName} (${inspection.laboratoryEvidence.laboratoryCountryCode})`} />
+                    <DataRow
+                      label="Evidence environment / Entorno"
+                      value={inspection.laboratoryEvidence.environment === 'PRODUCTION'
+                        ? 'PRODUCTION'
+                        : 'SANDBOX FICTITIOUS - NOT VALID FOR EXPORT / FICTICIO - NO VALIDO PARA EXPORTACION'}
+                    />
                     <DataRow
                       label={t.accreditation}
                       value={inspection.laboratoryEvidence.accreditationBody && inspection.laboratoryEvidence.accreditationNumber

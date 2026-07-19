@@ -195,6 +195,7 @@ type LaboratoryEvidence = {
   certificateRef: string;
   certificateSha256: string;
   certificateIssuedAt: string;
+  environment: 'PRODUCTION' | 'SANDBOX';
   analyses: LaboratoryAnalysis[];
 };
 
@@ -3088,7 +3089,10 @@ function LotTraceView({
         ) : (
           laboratoryEvidence.map(({ inspectionId, evidence }) => (
             <View key={evidence.id} style={styles.traceEntry}>
-              <StatusBadge label="Evidencia estructurada firmada" tone="green" />
+              <StatusBadge
+                label={evidence.environment === 'PRODUCTION' ? 'Evidencia productiva firmada' : 'Evidencia ficticia de sandbox'}
+                tone={evidence.environment === 'PRODUCTION' ? 'green' : 'yellow'}
+              />
               <InfoRow label="Inspección" value={inspectionId} selectable mono />
               <InfoRow
                 label="Laboratorio"
@@ -3416,6 +3420,9 @@ function formatLabResultSource(source: string | null) {
 function hasSignedAnalyticalEvidence(inspection: TraceInspection) {
   return (
     inspection.labResultSource === 'SIGNED_WEBHOOK' &&
+    inspection.laboratoryEvidence?.environment === 'PRODUCTION' &&
+    inspection.laboratoryEvidence.accreditationBody !== null &&
+    inspection.laboratoryEvidence.accreditationNumber !== null &&
     (inspection.labMetabisulfite !== null ||
       inspection.labWssvResult !== null ||
       (inspection.laboratoryEvidence?.analyses.length ?? 0) > 0)

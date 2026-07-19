@@ -54,6 +54,7 @@ type LaboratoryEvidence = {
   accreditationNumber: string | null;
   certificateRef: string;
   certificateSha256: string;
+  environment: 'PRODUCTION' | 'SANDBOX';
   analyses: Array<{
     analyte: string;
     sampleId: string;
@@ -78,6 +79,10 @@ type MarketRule = {
   regulatoryVersion: string;
   sourceUrl: string | null;
   effectiveAt: string | null;
+  approvalStatus: 'UNAPPROVED' | 'APPROVED';
+  approvedAt: string | null;
+  approvalSnapshotHash: string | null;
+  approvedBy?: { id: string; name: string; email: string } | null;
   isActive: boolean;
 };
 
@@ -501,6 +506,40 @@ export function DashboardShell() {
       try {
         await apiRequest(`/market-rules/${market}`, token, 'PATCH', payload);
         setSuccess(`Regla ${market} actualizada.`);
+        await loadDashboard(token);
+      } catch (requestError) {
+        handleError(requestError);
+      }
+    });
+  }
+
+  async function handleApproveRule(market: string, sourceUrl: string, rationale: string) {
+    if (!token) return;
+    setError(null);
+    setSuccess(null);
+    startTransition(async () => {
+      try {
+        await apiRequest(`/market-rules/${market}/approve`, token, 'POST', {
+          sourceUrls: [sourceUrl],
+          rationale,
+          attestation: 'I_CONFIRM_AUTHORITATIVE_REGULATORY_REVIEW',
+        });
+        setSuccess(`Regla ${market} aprobada con expediente auditable.`);
+        await loadDashboard(token);
+      } catch (requestError) {
+        handleError(requestError);
+      }
+    });
+  }
+
+  async function handleRevokeRule(market: string, rationale: string) {
+    if (!token) return;
+    setError(null);
+    setSuccess(null);
+    startTransition(async () => {
+      try {
+        await apiRequest(`/market-rules/${market}/revoke`, token, 'POST', { rationale });
+        setSuccess(`Aprobación ${market} revocada.`);
         await loadDashboard(token);
       } catch (requestError) {
         handleError(requestError);
@@ -986,6 +1025,7 @@ export function DashboardShell() {
                   <div className="inspection-list">
                     {inspections.slice(0, 8).map((inspection) => {
                       const isSigned = hasSignedAnalyticalEvidence(inspection);
+                      const isSandbox = inspection.laboratoryEvidence?.environment === 'SANDBOX';
                       const hasSignedReference =
                         inspection.labResultSource === 'SIGNED_WEBHOOK' && !isSigned;
                       return (
@@ -996,7 +1036,9 @@ export function DashboardShell() {
                               <p className="record__meta">{inspection.lot.company.name}</p>
                             </div>
                             <span className={`status ${isSigned ? 'status--verified' : inspection.labConfirmed || hasSignedReference ? 'status--unverified' : ''}`}>
-                              {isSigned
+                              {isSandbox
+                                ? 'Sandbox ficticio'
+                                : isSigned
                                 ? 'Laboratorio firmado'
                                 : hasSignedReference
                                   ? 'Referencia firmada sin analítica'
@@ -1027,6 +1069,7 @@ export function DashboardShell() {
                           {inspection.laboratoryEvidence ? (
                             <div className="operational-note">
                               <p>Laboratorio: {inspection.laboratoryEvidence.laboratoryName} ({inspection.laboratoryEvidence.laboratoryCountryCode})</p>
+                              <p>Entorno: {inspection.laboratoryEvidence.environment === 'PRODUCTION' ? 'Productivo' : 'SANDBOX FICTICIO - no certificable'}</p>
                               <p>
                                 Acreditación declarada: {inspection.laboratoryEvidence.accreditationBody && inspection.laboratoryEvidence.accreditationNumber
                                   ? `${inspection.laboratoryEvidence.accreditationBody} / ${inspection.laboratoryEvidence.accreditationNumber}`
@@ -1072,6 +1115,8 @@ export function DashboardShell() {
                         key={rule.id}
                         rule={rule}
                         onSave={handleUpdateRule}
+                        onApprove={handleApproveRule}
+                        onRevoke={handleRevokeRule}
                         canEdit={me.role === 'ADMIN'}
                         isBusy={isPending}
                       />
@@ -1265,6 +1310,7 @@ function LotTraceDetail({
               <div className="inspection-list">
                 {trace.inspections.map((inspection) => {
                   const signedEvidence = hasSignedAnalyticalEvidence(inspection);
+                  const sandboxEvidence = inspection.laboratoryEvidence?.environment === 'SANDBOX';
                   return (
                     <article className="inspection-record" key={inspection.id}>
                       <div className="inspection-record__head">
@@ -1273,7 +1319,7 @@ function LotTraceDetail({
                           <p className="record__meta">{formatInspectionSource(inspection.source)} · {formatLabel(inspection.status)}</p>
                         </div>
                         <span className={`status ${signedEvidence ? 'status--verified' : 'status--unverified'}`}>
-                          {signedEvidence ? 'Laboratorio firmado' : 'Sin analítica firmada'}
+                          {sandboxEvidence ? 'Sandbox ficticio' : signedEvidence ? 'Laboratorio firmado' : 'Sin analítica firmada'}
                         </span>
                       </div>
                       <dl className="metric-grid">
@@ -1286,6 +1332,7 @@ function LotTraceDetail({
                       {inspection.laboratoryEvidence ? (
                         <div className="laboratory-evidence">
                           <p><strong>{inspection.laboratoryEvidence.laboratoryName}</strong> / {inspection.laboratoryEvidence.laboratoryCountryCode}</p>
+                          <p>Entorno: {inspection.laboratoryEvidence.environment === 'PRODUCTION' ? 'Productivo' : 'SANDBOX FICTICIO - no certificable'}</p>
                           <p>Acreditación declarada: {inspection.laboratoryEvidence.accreditationBody && inspection.laboratoryEvidence.accreditationNumber ? `${inspection.laboratoryEvidence.accreditationBody} / ${inspection.laboratoryEvidence.accreditationNumber}` : 'No declarada'}</p>
                           {inspection.laboratoryEvidence.analyses.map((analysis) => (
                             <p key={`${analysis.analyte}-${analysis.sampleId}`}>
@@ -1603,6 +1650,8 @@ function MarketRuleCard({
   canEdit,
   isBusy,
   onSave,
+  onApprove,
+  onRevoke,
 }: {
   rule: MarketRule;
   canEdit: boolean;
@@ -1622,6 +1671,8 @@ function MarketRuleCard({
       >
     >,
   ) => void;
+  onApprove: (market: string, sourceUrl: string, rationale: string) => void;
+  onRevoke: (market: string, rationale: string) => void;
 }) {
   const [ppm, setPpm] = useState(rule.maxMetabisulfitePpm?.toString() ?? '');
   const [notes, setNotes] = useState(rule.notes ?? '');
@@ -1630,6 +1681,9 @@ function MarketRuleCard({
   const [effectiveAt, setEffectiveAt] = useState(rule.effectiveAt?.slice(0, 10) ?? '');
   const [wssvRequired, setWssvRequired] = useState(rule.wssvRequired);
   const [isActive, setIsActive] = useState(rule.isActive);
+  const [approvalRationale, setApprovalRationale] = useState(
+    'Fuente oficial y alcance operativo revisados por administracion.',
+  );
 
   return (
     <article className="rule-card">
@@ -1639,7 +1693,7 @@ function MarketRuleCard({
           <h3>{rule.name}</h3>
         </div>
         <span className="tag">
-          {isActive ? 'Activo' : 'Inactivo'}
+          {rule.approvalStatus === 'APPROVED' ? 'Aprobada' : 'Pendiente'}
         </span>
       </div>
 
@@ -1657,7 +1711,15 @@ function MarketRuleCard({
           <input checked={isActive} disabled={!canEdit || isBusy} type="checkbox" onChange={() => setIsActive((value) => !value)} />
           Regla activa
         </label>
+        <Field label="Justificacion de revision" name={`${rule.market}-approval-rationale`} disabled={!canEdit || isBusy} value={approvalRationale} onChange={setApprovalRationale} />
       </div>
+
+      {rule.approvalStatus === 'APPROVED' ? (
+        <div className="manifest-card">
+          <p>Aprobada por {rule.approvedBy?.name ?? 'administrador'} el {rule.approvedAt ? new Date(rule.approvedAt).toLocaleString('es-EC') : 'sin fecha'}.</p>
+          <p className="hash-value">Hash regulatorio: {rule.approvalSnapshotHash}</p>
+        </div>
+      ) : null}
 
       {canEdit ? (
         <button
@@ -1678,6 +1740,18 @@ function MarketRuleCard({
         >
           {isBusy ? 'Guardando…' : 'Guardar cambios'}
         </button>
+      ) : null}
+
+      {canEdit ? (
+        rule.approvalStatus === 'APPROVED' ? (
+          <button type="button" className="button button--ghost form-block" disabled={isBusy || approvalRationale.trim().length < 20} onClick={() => onRevoke(rule.market, approvalRationale)}>
+            Revocar aprobacion
+          </button>
+        ) : (
+          <button type="button" className="button button--ghost form-block" disabled={isBusy || !sourceUrl || approvalRationale.trim().length < 20} onClick={() => onApprove(rule.market, sourceUrl, approvalRationale)}>
+            Aprobar version
+          </button>
+        )
       ) : null}
     </article>
   );
@@ -1812,6 +1886,9 @@ function hasSignedAnalyticalEvidence(
 ) {
   return (
     inspection.labResultSource === 'SIGNED_WEBHOOK' &&
+    inspection.laboratoryEvidence?.environment === 'PRODUCTION' &&
+    inspection.laboratoryEvidence.accreditationBody !== null &&
+    inspection.laboratoryEvidence.accreditationNumber !== null &&
     (inspection.labMetabisulfite !== null ||
       inspection.labWssvResult !== null ||
       (inspection.laboratoryEvidence?.analyses.length ?? 0) > 0)

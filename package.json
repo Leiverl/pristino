@@ -30,6 +30,7 @@
     "prisma:seed": "npm run seed --workspace @pristino/prisma",
     "prisma:verify:fresh": "node scripts/verify-fresh-migrations.mjs",
     "demo:seed": "node scripts/seed-demo.mjs",
+    "lab:sandbox:send": "node scripts/simulate-lab-webhook.mjs",
     "smoke:production": "node scripts/production-smoke.mjs",
     "ml:test": "python -m unittest discover -s ml/tests -p test_*.py",
     "ml:wssv:validate": "python -m ml.wssv.validate_dataset"

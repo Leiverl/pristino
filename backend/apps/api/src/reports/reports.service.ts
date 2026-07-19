@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { LabResultSource, Role } from '@prisma/client';
+import { LabResultSource, LaboratoryEnvironment, Role } from '@prisma/client';
 import { createHash, randomUUID, verify as verifySignature } from 'crypto';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
@@ -15,7 +15,7 @@ import { SemaphoreService } from '../semaphore/semaphore.service';
 import { StorageService } from '../storage/storage.service';
 
 type ReportSnapshot = {
-  version: 3 | 4;
+  version: 3 | 4 | 5;
   generatedAt: string;
   disclaimer: {
     version: 'PRISTINO-SCI-1';
@@ -64,6 +64,7 @@ type ReportSnapshot = {
       certificateRef: string;
       certificateSha256: string;
       certificateIssuedAt: string;
+      environment: string;
       analyses: Array<{
         analyte: string;
         sampleId: string;
@@ -98,6 +99,8 @@ type ReportSnapshot = {
       effectiveAt: string | null;
       maxMetabisulfitePpm: number | null;
       wssvRequired: boolean;
+      approvalStatus: string;
+      approvalSnapshotHash: string | null;
     } | null;
   }>;
   workerHealthRecords: Array<{
@@ -170,17 +173,20 @@ export class ReportsService {
     }
 
     const inspection = lot.inspections[0];
+    const laboratoryEvidenceIsTrusted =
+      inspection.labConfirmed === true &&
+      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
+      inspection.laboratoryEvidence?.environment ===
+        LaboratoryEnvironment.PRODUCTION &&
+      inspection.laboratoryEvidence.accreditationBody !== null &&
+      inspection.laboratoryEvidence.accreditationNumber !== null;
     const hasLabWssv =
-      inspection.labConfirmed === true &&
-      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
-      inspection.labWssvResult !== null;
+      laboratoryEvidenceIsTrusted && inspection.labWssvResult !== null;
     const hasLabMetabisulfite =
-      inspection.labConfirmed === true &&
-      inspection.labResultSource === LabResultSource.SIGNED_WEBHOOK &&
-      inspection.labMetabisulfite !== null;
+      laboratoryEvidenceIsTrusted && inspection.labMetabisulfite !== null;
     const generatedAt = new Date();
     const snapshot: ReportSnapshot = {
-      version: 4,
+      version: 5,
       generatedAt: generatedAt.toISOString(),
       disclaimer: SCIENTIFIC_DISCLAIMER,
       lot: {
@@ -240,6 +246,7 @@ export class ReportsService {
                 inspection.laboratoryEvidence.certificateSha256,
               certificateIssuedAt:
                 inspection.laboratoryEvidence.certificateIssuedAt.toISOString(),
+              environment: inspection.laboratoryEvidence.environment,
               analyses: inspection.laboratoryEvidence.analyses.map(
                 (analysis) => ({
                   analyte: analysis.analyte,
@@ -283,6 +290,8 @@ export class ReportsService {
                 effectiveAt: rule.effectiveAt?.toISOString() ?? null,
                 maxMetabisulfitePpm: rule.maxMetabisulfitePpm,
                 wssvRequired: rule.wssvRequired,
+                approvalStatus: rule.approvalStatus,
+                approvalSnapshotHash: rule.approvalSnapshotHash,
               }
             : null,
         };
@@ -546,6 +555,17 @@ export class ReportsService {
         document.text(
           `Laboratorio: ${evidence.laboratoryName} (${evidence.laboratoryCountryCode})`,
         );
+        document.text(
+          `Entorno de evidencia: ${evidence.environment ?? 'LEGACY_UNCLASSIFIED'}`,
+        );
+        if (evidence.environment === LaboratoryEnvironment.SANDBOX) {
+          document
+            .fillColor('#b91c1c')
+            .text(
+              'ADVERTENCIA: EVIDENCIA FICTICIA DE SANDBOX, NO VALIDA PARA EXPORTACION.',
+            )
+            .fillColor('#0f172a');
+        }
         document.text(`Certificado: ${evidence.certificateRef}`);
         document.text(`Hash del certificado: ${evidence.certificateSha256}`);
         for (const analysis of evidence.analyses) {

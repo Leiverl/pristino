@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import {
   LabResultSource,
+  LaboratoryEnvironment,
   LaboratoryAnalyte,
   LaboratoryConcentrationBasis,
   LaboratoryMethodType,
@@ -25,8 +26,9 @@ export class WebhooksService {
     dto: LabResultDto,
     nonce: string,
     payloadHash: string,
+    environment: LaboratoryEnvironment = LaboratoryEnvironment.PRODUCTION,
   ) {
-    validateLaboratoryEvidence(dto);
+    validateLaboratoryEvidence(dto, environment);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -80,6 +82,7 @@ export class WebhooksService {
             certificateRef: dto.certificate.reference,
             certificateSha256: dto.certificate.sha256,
             certificateIssuedAt: new Date(dto.certificate.issuedAt),
+            environment,
             analyses: {
               create: [
                 ...(dto.metabisulfite
@@ -198,10 +201,22 @@ function validateAgainstInspectionDate(dto: LabResultDto, conductedAt: Date) {
   }
 }
 
-function validateLaboratoryEvidence(dto: LabResultDto) {
+function validateLaboratoryEvidence(
+  dto: LabResultDto,
+  environment: LaboratoryEnvironment,
+) {
   if (!dto.metabisulfite && !dto.wssv) {
     throw new BadRequestException(
       'At least one structured laboratory analysis is required.',
+    );
+  }
+
+  if (
+    environment === LaboratoryEnvironment.PRODUCTION &&
+    !dto.laboratory.accreditation
+  ) {
+    throw new BadRequestException(
+      'Production laboratory evidence requires accreditation metadata.',
     );
   }
 

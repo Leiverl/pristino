@@ -12,6 +12,7 @@ const requiredEnvironment = [
   'SMOKE_API_BASE_URL',
   'DATABASE_URL',
   'LAB_WEBHOOK_SECRET',
+  'LAB_ALLOWED_ACCREDITATIONS',
   'POESIG_PUBLIC_KEY_BASE64',
 ];
 const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
@@ -27,6 +28,12 @@ if (process.env.SMOKE_PRODUCTION_CONFIRMATION !== requiredConfirmation) {
 }
 
 const apiBaseUrl = validateApiBaseUrl(process.env.SMOKE_API_BASE_URL);
+const [smokeAccreditationBody, ...smokeAccreditationNumberParts] =
+  process.env.LAB_ALLOWED_ACCREDITATIONS.split(',')[0].trim().split(':');
+const smokeAccreditationNumber = smokeAccreditationNumberParts.join(':');
+if (!smokeAccreditationBody || !smokeAccreditationNumber) {
+  throw new Error('LAB_ALLOWED_ACCREDITATIONS must contain BODY:NUMBER entries.');
+}
 
 const prisma = new PrismaClient();
 const runId = randomUUID();
@@ -160,6 +167,11 @@ try {
     laboratory: {
       name: 'Pristino Smoke Laboratory',
       countryCode: 'EC',
+      accreditation: {
+        body: smokeAccreditationBody,
+        number: smokeAccreditationNumber,
+        scope: 'Production smoke test using an allowed laboratory identity',
+      },
     },
     certificate: {
       reference: certificateRef,
@@ -222,15 +234,17 @@ try {
   const afterLab = await request(`/inspections/${inspection.id}`, { token });
   assert(afterLab.labResultSource === 'SIGNED_WEBHOOK', 'Signed lab provenance was not persisted');
   assert(afterLab.laboratoryEvidence?.analyses?.length === 2, 'Structured laboratory evidence was not persisted');
+  assert(afterLab.laboratoryEvidence?.environment === 'PRODUCTION', 'Production laboratory environment was not persisted');
+  const marketRules = await request('/market-rules', { token });
   const statusesAfterLab = await request(`/lots/${lotId}/market-status`, { token });
-  assertNoGreen(statusesAfterLab, 'unverified regulatory rules');
+  assertLabRegulatoryOutcomes(statusesAfterLab, marketRules, 'post-lab statuses');
   const frozenReport1 = await request(`/reports/${report1.id}`, { token });
   assert(frozenReport1.supersededAt, 'Prior report was not superseded');
   assert(frozenReport1.snapshot.inspection.labConfirmed === false, 'Prior snapshot mutated after lab result');
 
   const report2 = await createAndVerifyReport(lotId, token, 'LABORATORY');
   objectKeys.add(await storedReportKey(report2.id));
-  assertNoGreen(report2.summary.markets, 'unverified regulatory rules in report');
+  assertLabRegulatoryOutcomes(report2.summary.markets, marketRules, 'post-lab report');
   const anchor2 = await anchorAndVerify(report2, token);
   anchorIds.add(anchor2.id);
   const public2 = await request(`/public/reports/${report2.hash}`);
@@ -252,7 +266,7 @@ try {
       'inspection-idempotency',
       'manual-no-green',
       'webhook-hmac-replay',
-      'unverified-rules-no-green',
+      'regulatory-approval-outcomes',
       'immutable-report-snapshot',
       'pdf-hash',
       'poesig-verification',
@@ -456,6 +470,25 @@ function sha256(value) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function assertLabRegulatoryOutcomes(statuses, rules, context) {
+  assert(Array.isArray(statuses) && statuses.length > 0, `No market statuses for ${context}`);
+  for (const status of statuses) {
+    const rule = rules.find((candidate) => candidate.market === status.market);
+    assert(rule, `Missing rule for ${status.market} in ${context}`);
+    const canBeGreen =
+      rule.approvalStatus === 'APPROVED' &&
+      rule.regulatoryVersion !== 'UNVERIFIED_DEFAULT' &&
+      rule.sourceUrl &&
+      rule.effectiveAt &&
+      (rule.maxMetabisulfitePpm === null || 10 < rule.maxMetabisulfitePpm * 0.85);
+    if (canBeGreen) {
+      assert(status.trafficLight === 'GREEN', `Expected GREEN for approved ${status.market} in ${context}`);
+    } else {
+      assert(status.trafficLight !== 'GREEN', `Unexpected GREEN for ${status.market} in ${context}`);
+    }
+  }
 }
 
 function validateApiBaseUrl(value) {

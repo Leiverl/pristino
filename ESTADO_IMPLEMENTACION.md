@@ -1,13 +1,14 @@
 # Estado De Implementacion
 
-Actualizado: 18 de julio de 2026.
+Actualizado: 19 de julio de 2026.
 
 ## Alcance Actual
 
 El codigo esta preparado para un piloto controlado de trazabilidad, captura,
 evidencia, reportes y consulta publica. No constituye todavia una autorizacion
-de exportacion ni una validacion cientifica. Las reglas regulatorias permanecen
-`UNAPPROVED`, por lo que no pueden producir GREEN confiable.
+de exportacion ni una validacion cientifica. Las reglas incluyen fuentes
+oficiales, pero permanecen `UNAPPROVED` hasta la atestacion auditable de un
+administrador, por lo que antes de esa revision no pueden producir GREEN.
 
 ## Completado
 
@@ -18,10 +19,14 @@ de exportacion ni una validacion cientifica. Las reglas regulatorias permanecen
 - Semaforo conservador con precedencia de laboratorio y procedencia de evidencia.
 - Reglas sin aprobacion controlada quedan en amarillo; los cambios invalidan
   automaticamente una aprobacion previa.
+- Aprobacion y revocacion regulatoria con revisor, justificacion, fecha,
+  instantanea SHA-256 e historial inmutable.
 - Expediente analitico estructurado e inmutable enlazado al webhook HMAC, con
   certificado, muestra, metodo, limites, incertidumbre y resultados.
 - Procedencia firmada separada de entradas manuales no verificadas; los
   resultados historicos sin expediente se degradan y no se tratan como firmados.
+- Laboratorio sandbox con datos ficticios realistas, firma HMAC y separacion
+  `SANDBOX`; nunca habilita GREEN ni evidencia productiva.
 - PDF, QR, snapshot inmutable, hash del PDF y visor publico.
 - Disclaimer cientifico versionado en snapshot, PDF y visor ES/EN/JA/ZH.
 - Trazabilidad sanitaria privada y resumen publico anonimizado.
@@ -49,14 +54,15 @@ ML queda aplazado. No se puede declarar deteccion real sin datasets validados.
 
 La app mantiene entrada manual y marca los modelos como no validados.
 
-### Reglas Y Laboratorio
+### Reglas Y Laboratorio Productivo
 
-- Las reglas de mercado necesitan fuente oficial, version, vigencia y una
-  aprobacion controlada fuera de los DTO administrativos normales.
-- La integracion final necesita un laboratorio acreditado, credenciales
+- Las fuentes, versiones y vigencias iniciales ya estan configuradas. Un
+  administrador debe revisar el alcance y aprobar cada version desde el
+  dashboard; la aplicacion no autoaprueba decisiones regulatorias.
+- La integracion productiva final necesita un laboratorio acreditado, credenciales
   propias, alcance contractual y validacion de certificados/muestras.
-- Hasta completar ambos puntos, el piloto conserva decisiones amarillas o rojas
-  y no presenta GREEN como liberacion exportadora.
+- El sandbox permite validar ahora el contrato tecnico completo sin presentar
+  sus resultados ficticios como evidencia real.
 
 ### Supabase Storage
 
@@ -92,6 +98,11 @@ La migracion
 `20260718000000_structured_laboratory_evidence` fue aplicada y degrada
 confirmaciones historicas sin expediente estructurado para impedir que conserven
 confianza firmada.
+
+La migracion
+`20260719000000_regulatory_governance_and_lab_sandbox` versiona la gobernanza
+regulatoria y la separacion del laboratorio sandbox. Esta pendiente de
+aplicacion en los entornos desplegados.
 
 ### Railway
 
