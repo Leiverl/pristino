@@ -175,6 +175,11 @@ type CreatedReport = {
   publicReportUrl: string | null;
 };
 
+type LabSimulationInput = {
+  metabisulfitePpm: number;
+  wssvDetected: boolean;
+};
+
 type ReportDetails = {
   reportUrl: string | null;
 };
@@ -548,7 +553,10 @@ export function DashboardShell() {
     });
   }
 
-  async function handleSimulateLaboratory(inspectionId: string) {
+  async function handleSimulateLaboratory(
+    inspectionId: string,
+    input: LabSimulationInput,
+  ) {
     if (!token || simulatingLabId) return;
 
     setError(null);
@@ -559,7 +567,7 @@ export function DashboardShell() {
         `/webhooks/lab-result/sandbox/${encodeURIComponent(inspectionId)}/simulate`,
         token,
         'POST',
-        {},
+        input,
       );
       setSuccess('Resultado ficticio generado. Quedo marcado como sandbox no certificable.');
       await loadDashboard(token);
@@ -1093,16 +1101,11 @@ export function DashboardShell() {
                           </dl>
                           <p className="record__meta">Referencia: {inspection.labReportRef ?? 'Sin referencia'}</p>
                           {!inspection.laboratoryEvidence && (me.role === 'ADMIN' || me.role === 'SUPERVISOR') ? (
-                            <button
-                              className="button button--ghost form-block"
-                              type="button"
+                            <LabSimulationForm
                               disabled={simulatingLabId !== null}
-                              onClick={() => void handleSimulateLaboratory(inspection.id)}
-                            >
-                              {simulatingLabId === inspection.id
-                                ? 'Generando resultado ficticio...'
-                                : 'Generar resultado ficticio'}
-                            </button>
+                              isSubmitting={simulatingLabId === inspection.id}
+                              onGenerate={(input) => void handleSimulateLaboratory(inspection.id, input)}
+                            />
                           ) : null}
                           {inspection.laboratoryEvidence ? (
                             <div className="operational-note">
@@ -1593,6 +1596,67 @@ function MetricCard({ label, value }: { label: string; value: string }) {
       <dt>{label}</dt>
       <dd>{value}</dd>
     </div>
+  );
+}
+
+function LabSimulationForm({
+  disabled,
+  isSubmitting,
+  onGenerate,
+}: {
+  disabled: boolean;
+  isSubmitting: boolean;
+  onGenerate: (input: LabSimulationInput) => void;
+}) {
+  const [metabisulfitePpm, setMetabisulfitePpm] = useState('42.6');
+  const [wssvDetected, setWssvDetected] = useState(false);
+  const parsedPpm = Number(metabisulfitePpm);
+  const isValid =
+    metabisulfitePpm.trim() !== '' &&
+    Number.isFinite(parsedPpm) &&
+    parsedPpm >= 0 &&
+    parsedPpm <= 1000;
+
+  return (
+    <form
+      className="operational-note form-block"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (isValid) {
+          onGenerate({ metabisulfitePpm: parsedPpm, wssvDetected });
+        }
+      }}
+    >
+      <p><strong>Preparar resultado ficticio</strong></p>
+      <div className="form-grid">
+        <Field
+          label="Metabisulfito (mg/kg)"
+          name="sandboxMetabisulfitePpm"
+          type="number"
+          min="0"
+          step="0.1"
+          disabled={disabled}
+          required
+          value={metabisulfitePpm}
+          onChange={setMetabisulfitePpm}
+        />
+        <label className="check-field">
+          <input
+            checked={wssvDetected}
+            disabled={disabled}
+            type="checkbox"
+            onChange={(event) => setWssvDetected(event.target.checked)}
+          />
+          WSSV detectado
+        </label>
+      </div>
+      <p className="record__meta">
+        Revise los valores antes de emitir. El expediente quedara inmutable y marcado como sandbox.
+      </p>
+      <button className="button button--ghost" type="submit" disabled={disabled || !isValid}>
+        {isSubmitting ? 'Generando resultado ficticio...' : 'Emitir resultado ficticio'}
+      </button>
+    </form>
   );
 }
 
