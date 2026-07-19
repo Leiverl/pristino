@@ -2,7 +2,6 @@ import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
-import * as SecureStore from 'expo-secure-store';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -41,6 +40,8 @@ import {
   resolveApiConfiguration,
 } from './src/api-config';
 import { getInferenceAvailability } from './src/ml/inference';
+import { createPhotoUploadPart } from './src/photo-upload-part';
+import * as SecureStore from './src/secure-storage';
 
 type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
 type AuthenticatedMode = 'overview' | 'inspection' | 'health' | 'evidence' | 'profile';
@@ -3914,16 +3915,11 @@ async function uploadPhoto(
   onSessionChange?: (session: AuthResponse | null) => void,
 ) {
   assertApiOrigin(apiUrl, expectedOrigin);
-  const send = (accessToken: string) => {
+  const uploadName = `inspection-${Date.now()}.jpg`;
+  const send = async (accessToken: string) => {
     const formData = new FormData();
-    formData.append(
-      'file',
-      {
-        uri,
-        name: `inspection-${Date.now()}.jpg`,
-        type: 'image/jpeg',
-      } as unknown as Blob,
-    );
+    const photoFile = await createPhotoUploadPart(uri);
+    formData.append('file', photoFile, uploadName);
     return fetchWithTimeout(`${apiUrl}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` },
