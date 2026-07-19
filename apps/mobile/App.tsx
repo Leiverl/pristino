@@ -365,6 +365,8 @@ const defaultInspectionForm = {
   wssvLesionCount: '',
 };
 const mobileRefreshPromises = new Map<string, Promise<AuthResponse | null>>();
+const apiRequestTimeoutMs = 30_000;
+const photoUploadTimeoutMs = 60_000;
 
 export default function App() {
   return (
@@ -423,6 +425,7 @@ function PristinoApp() {
   const insets = useSafeAreaInsets();
   const inferenceAvailability = getInferenceAvailability();
   const cameraRef = useRef<CameraView | null>(null);
+  const scrollRef = useRef<ScrollView | null>(null);
   const busyRef = useRef(false);
   const inspectionRequestIdRef = useRef(Crypto.randomUUID());
   const draftPhotoIdRef = useRef<string | null>(null);
@@ -515,14 +518,25 @@ function PristinoApp() {
     void loadLotTrace(selectedLotId, token, sessionOrigin);
   }, [activeMode, selectedLotId, sessionOrigin, token]);
 
+  useEffect(() => {
+    if (!error && !success) return;
+
+    const frame = requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [error, reduceMotion, success]);
+
   function runAction(action: () => Promise<void>) {
     if (busyRef.current) return;
     busyRef.current = true;
     setIsPending(true);
-    void action().finally(() => {
-      busyRef.current = false;
-      setIsPending(false);
-    });
+    void action()
+      .catch(handleError)
+      .finally(() => {
+        busyRef.current = false;
+        setIsPending(false);
+      });
   }
 
   function applyRefreshedSession(session: AuthResponse | null) {
@@ -1288,6 +1302,7 @@ function PristinoApp() {
       >
         <View style={styles.appShell}>
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={[
               styles.scrollContent,
               token && me ? { paddingBottom: 76 + insets.bottom } : null,
@@ -1298,20 +1313,21 @@ function PristinoApp() {
             <View style={[styles.content, width >= 720 ? styles.contentTablet : null]}>
               <AppHeader pendingCount={pendingCount} />
 
+              {error || success ? (
+                <MotionPanel key={error ?? success} reduceMotion={reduceMotion}>
+                  <View
+                    style={[styles.message, error ? styles.messageError : styles.messageSuccess]}
+                    accessibilityLiveRegion={error ? 'assertive' : 'polite'}
+                    accessibilityRole={error ? 'alert' : undefined}
+                  >
+                    <Text style={styles.messageCode}>{error ? 'ATENCIÓN' : 'REGISTRO'}</Text>
+                    <Text style={styles.messageText}>{error ?? success}</Text>
+                  </View>
+                </MotionPanel>
+              ) : null}
+
               {!token || !me ? (
                 <>
-                {error || success ? (
-                  <MotionPanel key={error ?? success} reduceMotion={reduceMotion}>
-                    <View
-                      style={[styles.message, error ? styles.messageError : styles.messageSuccess]}
-                      accessibilityLiveRegion={error ? 'assertive' : 'polite'}
-                      accessibilityRole={error ? 'alert' : undefined}
-                    >
-                      <Text style={styles.messageCode}>{error ? 'ATENCIÓN' : 'REGISTRO'}</Text>
-                      <Text style={styles.messageText}>{error ?? success}</Text>
-                    </View>
-                  </MotionPanel>
-                ) : null}
                 <View style={[styles.authLayout, isCompact ? styles.stackLayout : null]}>
                   <View style={styles.authPrimary}>
                     <Card code="ACCESO" title="Ingreso de personal autorizado">
@@ -1692,6 +1708,7 @@ function PristinoApp() {
                           </Text>
                           <ActionButton
                             label="Registrar inspección"
+                            pendingLabel="Registrando inspección…"
                             onPress={handleSubmitInspection}
                             isPending={isPending}
                             reduceMotion={reduceMotion}
@@ -2844,6 +2861,7 @@ function ScalePressable({
 
 function ActionButton({
   label,
+  pendingLabel,
   onPress,
   isPending = false,
   disabled = false,
@@ -2853,6 +2871,7 @@ function ActionButton({
   accessibilityState,
 }: {
   label: string;
+  pendingLabel?: string;
   onPress: () => void;
   isPending?: boolean;
   disabled?: boolean;
@@ -2877,14 +2896,26 @@ function ActionButton({
       disabled={isDisabled}
       reduceMotion={reduceMotion}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={isPending && pendingLabel ? pendingLabel : label}
       accessibilityState={{ ...accessibilityState, disabled: isDisabled, busy: isPending }}
     >
       {isPending ? (
-        <ActivityIndicator
-          color={variant === 'primary' ? colors.ink : colors.salt}
-          accessibilityLabel="Operación en curso"
-        />
+        <View style={styles.buttonPendingContent}>
+          <ActivityIndicator
+            color={variant === 'primary' ? colors.ink : colors.salt}
+            accessibilityLabel="Operación en curso"
+          />
+          {pendingLabel ? (
+            <Text
+              style={[
+                styles.buttonText,
+                variant === 'primary' ? styles.buttonTextPrimary : styles.buttonTextSecondary,
+              ]}
+            >
+              {pendingLabel}
+            </Text>
+          ) : null}
+        </View>
       ) : (
         <Text
           style={[
@@ -3780,7 +3811,7 @@ async function apiRequest<T>(
   const activeToken = token
     ? (await getStoredAccessToken(apiUrl, expectedOrigin as string)) ?? token
     : null;
-  let response = await fetch(`${apiUrl}${path}`, {
+  let response = await fetchWithTimeout(`${apiUrl}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -3794,7 +3825,7 @@ async function apiRequest<T>(
 
     if (refreshed) {
       onSessionChange?.(refreshed);
-      response = await fetch(`${apiUrl}${path}`, {
+      response = await fetchWithTimeout(`${apiUrl}${path}`, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -3853,7 +3884,7 @@ async function refreshMobileSession(apiUrl: string, expectedOrigin: string) {
     return null;
   }
 
-  const response = await fetch(`${storedSession.apiUrl}/auth/refresh`, {
+  const response = await fetchWithTimeout(`${storedSession.apiUrl}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken: storedSession.refreshToken }),
@@ -3888,11 +3919,11 @@ async function uploadPhoto(
         type: 'image/jpeg',
       } as unknown as Blob,
     );
-    return fetch(`${apiUrl}${path}`, {
+    return fetchWithTimeout(`${apiUrl}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` },
       body: formData,
-    });
+    }, photoUploadTimeoutMs);
   };
 
   const activeToken = (await getStoredAccessToken(apiUrl, expectedOrigin)) ?? token;
@@ -3910,10 +3941,30 @@ async function uploadPhoto(
     const message = Array.isArray(errorPayload?.message)
       ? errorPayload.message.join(' ')
       : errorPayload?.message;
-    throw new Error(message ?? 'No se pudo subir la foto.');
+    throw new Error(normalizeApiErrorMessage(message ?? 'No se pudo subir la foto.', response.status));
   }
 
   return (await response.json()) as { id: string };
+}
+
+async function fetchWithTimeout(
+  url: string,
+  options: Parameters<typeof fetch>[1],
+  timeoutMs = apiRequestTimeoutMs,
+) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (requestError) {
+    if (requestError instanceof Error && requestError.name === 'AbortError') {
+      throw new Error('La conexión tardó demasiado. Verifica internet e intenta nuevamente.');
+    }
+    throw requestError;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function assertApiOrigin(apiUrl: string, expectedOrigin?: string) {
@@ -4124,6 +4175,7 @@ function createStyles(colors: ThemeColors) {
   buttonText: { fontSize: 14, lineHeight: 19, fontWeight: '700', textAlign: 'center' },
   buttonTextPrimary: { color: colors.ink },
   buttonTextSecondary: { color: colors.salt },
+  buttonPendingContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   sessionMeta: { flexDirection: 'row', gap: 16, alignItems: 'center', flexWrap: 'wrap' },
   sessionIdentity: { flex: 1, minWidth: 200, gap: 3 },
   sessionCompany: { color: colors.saltMuted, fontSize: 15, lineHeight: 20, fontWeight: '600' },
