@@ -1,6 +1,6 @@
 # Estado De Implementacion
 
-Actualizado: julio de 2026.
+Actualizado: 18 de julio de 2026.
 
 ## Alcance Actual
 
@@ -88,11 +88,10 @@ esquema temporal aislado y confirmo cero diferencias con Prisma.
 Los reportes anteriores sin `snapshot` y `pdfHash` quedan marcados como legado
 no verificable; no se reconstruyen con datos vivos.
 
-La revision actual agrega
-`20260718000000_structured_laboratory_evidence`. Debe probarse primero sobre un
-proyecto Supabase de staging aprobado y despues aplicarse mediante
-`npm run prisma:migrate:deploy`. La migracion degrada confirmaciones historicas
-sin expediente estructurado para impedir que conserven confianza firmada.
+La migracion
+`20260718000000_structured_laboratory_evidence` fue aplicada y degrada
+confirmaciones historicas sin expediente estructurado para impedir que conserven
+confianza firmada.
 
 ### Railway
 

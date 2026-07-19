@@ -27,8 +27,8 @@ Preview y Development nunca deben escribir en la base productiva.
 Copiar el dominio definitivo de Vercel y actualizar en Railway:
 
 ```env
-CORS_ORIGINS=https://tu-dominio.vercel.app
-PUBLIC_REPORT_BASE_URL=https://tu-dominio.vercel.app/public/report
+CORS_ORIGINS=https://pristino-dashboard.vercel.app,http://localhost:3000
+PUBLIC_REPORT_BASE_URL=https://pristino-dashboard.vercel.app/public/report
 ```
 
 Luego ejecutar un redeploy del API Railway.

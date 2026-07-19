@@ -48,8 +48,8 @@ NIXPACKS_NODE_VERSION=24
 JWT_SECRET=
 JWT_REFRESH_SECRET=
 BOOTSTRAP_SECRET=
-CORS_ORIGINS=https://tu-dashboard.com,https://tu-app-expo-web.com
-PUBLIC_REPORT_BASE_URL=https://tu-dashboard.com/public/report
+CORS_ORIGINS=https://pristino-dashboard.vercel.app,http://localhost:3000
+PUBLIC_REPORT_BASE_URL=https://pristino-dashboard.vercel.app/public/report
 LAB_WEBHOOK_SECRET=
 BLOCKCHAIN_METHOD=POESIG
 POESIG_PRIVATE_KEY_BASE64=
@@ -84,7 +84,7 @@ npm run prisma:migrate:deploy
 3. Desplegar API con Railway.
 4. Railway ejecuta `npm run prisma:migrate:deploy` como pre-deploy.
 5. Probar `GET /health`.
-6. Crear el primer admin con `POST /auth/register` y el header
+6. Crear el primer admin con `POST /auth/bootstrap` y el header
    `x-bootstrap-secret: <BOOTSTRAP_SECRET>`.
 7. Eliminar `BOOTSTRAP_SECRET` de Railway despues de crear el primer admin.
 
@@ -109,16 +109,23 @@ con otro payload son rechazadas.
 
 ## 7. Estado Actual Del Proyecto
 
+Piloto desplegado con datos DEMO aislados en esquema `pristino_staging`.
 Ya preparado para:
 
-- auth JWT
+- auth JWT con refresh rotativo
 - companies, users, lots
 - photos, inspections, market rules
-- reports + QR
-- public report page
+- semáforo conservador por mercado
+- reports + QR + PDF firmado
+- public report page multi-idioma (ES/EN/JA/ZH)
 - health records
-- lab webhook
+- lab webhook con HMAC
 - PoESig Ed25519 verificable
+- Polygon configurable
+- expediente analítico estructurado e inmutable
+- trazabilidad sanitaria privada y resumen público anonimizado
+- cola offline SQLite en mobile
+- worker de mantenimiento con limpieza de sesiones
 
 ## 8. Servicios Adicionales
 

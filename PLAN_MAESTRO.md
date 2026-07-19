@@ -1,5 +1,11 @@
 # 🦐 Pristino — Plan Maestro
 
+> **⚠️ Documento aspiracional.** La arquitectura y herramientas descritas aquí
+> pueden diferir del código actual. Consultá `AGENTS.md` y el código fuente como
+> fuentes de verdad. El repositorio actual usa Railway + Vercel (no Docker
+> Compose productivo), single-file App.tsx sin expo-router, estado con useState
+> (no zustand), ML desactivado y cola SQLite offline-first.
+
 La plataforma que revisa tu camarón antes de que China lo rechace, y prueba que llegó impecable hasta Tokio.
 
 ---
