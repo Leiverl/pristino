@@ -1100,7 +1100,9 @@ export function DashboardShell() {
                             />
                           </dl>
                           <p className="record__meta">Referencia: {inspection.labReportRef ?? 'Sin referencia'}</p>
-                          {!inspection.laboratoryEvidence && (me.role === 'ADMIN' || me.role === 'SUPERVISOR') ? (
+                          {!inspection.laboratoryEvidence &&
+                          !hasSignedReference &&
+                          (me.role === 'ADMIN' || me.role === 'SUPERVISOR') ? (
                             <LabSimulationForm
                               disabled={simulatingLabId !== null}
                               isSubmitting={simulatingLabId === inspection.id}

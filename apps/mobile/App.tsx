@@ -42,6 +42,10 @@ type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
 type AuthenticatedMode = 'overview' | 'inspection' | 'health' | 'evidence' | 'profile';
 type InspectionStage = 'lot' | 'photo' | 'findings' | 'review';
 type ReportActionKind = 'public' | 'pdf' | 'explorer' | 'anchor';
+type LabSimulationInput = {
+  metabisulfitePpm: number;
+  wssvDetected: boolean;
+};
 type StatusTone = 'green' | 'yellow' | 'red' | 'neutral';
 type ThemeMode = 'light' | 'dark';
 
@@ -456,6 +460,7 @@ function PristinoApp() {
     id: string;
     kind: ReportActionKind;
   } | null>(null);
+  const [simulatingLabId, setSimulatingLabId] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [error, setError] = useState<string | null>(apiConfiguration.error);
   const [success, setSuccess] = useState<string | null>(null);
@@ -713,6 +718,7 @@ function PristinoApp() {
     setLastInspection(null);
     setLastReport(null);
     setLastAnchor(null);
+    setSimulatingLabId(null);
     setHealthRecordForm(defaultHealthRecordForm);
   }
 
@@ -1001,6 +1007,44 @@ function PristinoApp() {
     }
     const pending = await getPendingInspections(getQueueScope(user, sessionOrigin));
     setPendingCount(pending.length);
+  }
+
+  function handleSimulateLaboratory(
+    inspectionId: string,
+    input: LabSimulationInput,
+  ) {
+    clearMessages();
+
+    runAction(async () => {
+      setSimulatingLabId(inspectionId);
+      try {
+        if (!token) {
+          throw new Error('Debes iniciar sesión.');
+        }
+        if (me?.role === 'IMPORTER') {
+          throw new Error('El rol Importador tiene acceso de consulta, no de escritura.');
+        }
+        if (!selectedLotId) {
+          throw new Error('Selecciona un lote.');
+        }
+
+        await request(
+          `/webhooks/lab-result/sandbox/${encodeURIComponent(inspectionId)}/simulate`,
+          token,
+          'POST',
+          input,
+        );
+        setSuccess(
+          'Resultado ficticio emitido. Quedó identificado como sandbox no certificable.',
+        );
+        await loadDashboard(token);
+        await loadLotTrace(selectedLotId, token);
+      } catch (simulationError) {
+        handleError(simulationError);
+      } finally {
+        setSimulatingLabId(null);
+      }
+    });
   }
 
   function handleGenerateReport() {
@@ -1841,8 +1885,10 @@ function PristinoApp() {
                           isTablet={isTablet}
                           canWrite={canWrite}
                           isPending={isPending}
+                          simulatingLabId={simulatingLabId}
                           reduceMotion={reduceMotion}
                           reportAction={reportAction}
+                          onSimulateLaboratory={handleSimulateLaboratory}
                           onOpenPublicReport={handleOpenPublicReport}
                           onOpenReportPdf={handleOpenReportPdf}
                           onOpenExplorer={handleOpenExplorer}
@@ -2964,6 +3010,63 @@ function ReadOnlyNotice() {
   );
 }
 
+function LabSimulationForm({
+  disabled,
+  isSubmitting,
+  reduceMotion,
+  onGenerate,
+}: {
+  disabled: boolean;
+  isSubmitting: boolean;
+  reduceMotion: boolean;
+  onGenerate: (input: LabSimulationInput) => void;
+}) {
+  const { styles } = useTheme();
+  const [metabisulfitePpm, setMetabisulfitePpm] = useState('42.6');
+  const [wssvDetected, setWssvDetected] = useState(false);
+  const parsedPpm = Number(metabisulfitePpm);
+  const isValid =
+    metabisulfitePpm.trim() !== '' &&
+    Number.isFinite(parsedPpm) &&
+    parsedPpm >= 0 &&
+    parsedPpm <= 1000;
+
+  return (
+    <View style={styles.unanchoredPanel}>
+      <Text style={styles.recordTitle}>Preparar resultado ficticio</Text>
+      <Text style={styles.helpText} selectable>
+        Edita los valores antes de emitir. El resultado quedará inmutable y rotulado como
+        sandbox sin validez regulatoria ni comercial.
+      </Text>
+      <FormField
+        label="Metabisulfito (mg/kg)"
+        value={metabisulfitePpm}
+        onChangeText={setMetabisulfitePpm}
+        keyboardType="numeric"
+      />
+      <SwitchField
+        label="WSSV detectado"
+        description="Activa esta opción para simular un resultado qPCR positivo."
+        value={wssvDetected}
+        onValueChange={setWssvDetected}
+      />
+      {!isValid ? (
+        <Text style={styles.warningText} selectable>
+          Ingresa un valor entre 0 y 1000 mg/kg.
+        </Text>
+      ) : null}
+      <ActionButton
+        label="Emitir resultado ficticio"
+        onPress={() => onGenerate({ metabisulfitePpm: parsedPpm, wssvDetected })}
+        isPending={isSubmitting}
+        disabled={disabled || !isValid}
+        variant="secondary"
+        reduceMotion={reduceMotion}
+      />
+    </View>
+  );
+}
+
 function ManifestTable({ rows }: { rows: Array<[string, string]> }) {
   const { styles } = useTheme();
   return (
@@ -2984,8 +3087,10 @@ function LotTraceView({
   isTablet,
   canWrite,
   isPending,
+  simulatingLabId,
   reduceMotion,
   reportAction,
+  onSimulateLaboratory,
   onOpenPublicReport,
   onOpenReportPdf,
   onOpenExplorer,
@@ -2996,8 +3101,10 @@ function LotTraceView({
   isTablet: boolean;
   canWrite: boolean;
   isPending: boolean;
+  simulatingLabId: string | null;
   reduceMotion: boolean;
   reportAction: { id: string; kind: ReportActionKind } | null;
+  onSimulateLaboratory: (inspectionId: string, input: LabSimulationInput) => void;
   onOpenPublicReport: (reportId: string, qrData: string) => void;
   onOpenReportPdf: (reportId: string) => void;
   onOpenExplorer: (reportId: string, txUrl: string | null) => void;
@@ -3043,7 +3150,11 @@ function LotTraceView({
                   </Text>
                 </View>
                 <StatusBadge
-                  label={hasSignedAnalyticalEvidence(inspection) ? 'Laboratorio firmado' : 'Sin analítica firmada'}
+                  label={inspection.laboratoryEvidence?.environment === 'SANDBOX'
+                    ? 'Sandbox ficticio'
+                    : hasSignedAnalyticalEvidence(inspection)
+                      ? 'Laboratorio firmado'
+                      : 'Sin analítica firmada'}
                   tone={hasSignedAnalyticalEvidence(inspection) ? 'green' : 'yellow'}
                 />
               </View>
@@ -3064,13 +3175,25 @@ function LotTraceView({
               <InfoRow
                 label="Resultado de laboratorio"
                 value={inspection.labConfirmed
-                  ? `${formatLabResultSource(inspection.labResultSource)} / ${inspection.labReportRef ?? 'sin referencia'}`
+                  ? `${inspection.laboratoryEvidence?.environment === 'SANDBOX'
+                    ? 'Sandbox ficticio no certificable'
+                    : formatLabResultSource(inspection.labResultSource)} / ${inspection.labReportRef ?? 'sin referencia'}`
                   : 'Sin confirmación de laboratorio'}
               />
               {inspection.labConfirmed ? (
                 <InfoRow
                   label="Analitos resumidos"
                   value={`Metabisulfito: ${formatPpm(inspection.labMetabisulfite)} / WSSV: ${formatBooleanResult(inspection.labWssvResult, 'Detectado', 'No detectado')}`}
+                />
+              ) : null}
+              {canWrite &&
+              !inspection.laboratoryEvidence &&
+              inspection.labResultSource !== 'SIGNED_WEBHOOK' ? (
+                <LabSimulationForm
+                  disabled={isPending}
+                  isSubmitting={simulatingLabId === inspection.id}
+                  reduceMotion={reduceMotion}
+                  onGenerate={(input) => onSimulateLaboratory(inspection.id, input)}
                 />
               ) : null}
             </View>
@@ -3430,6 +3553,9 @@ function hasSignedAnalyticalEvidence(inspection: TraceInspection) {
 }
 
 function formatEvidenceTrust(inspection: TraceInspection) {
+  if (inspection.laboratoryEvidence?.environment === 'SANDBOX') {
+    return 'Evidencia ficticia de sandbox no certificable';
+  }
   if (hasSignedAnalyticalEvidence(inspection)) return 'Evidencia analítica firmada';
   if (inspection.source === 'MODEL_VALIDATED') return 'Resultado de modelo validado';
   if (inspection.source === 'MODEL_UNVALIDATED') return 'Cribado de modelo no validado';
