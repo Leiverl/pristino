@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   InternalServerErrorException,
+  Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
@@ -17,6 +18,7 @@ const SAFE_OBJECT_KEY =
 
 @Injectable()
 export class StorageService {
+  private readonly logger = new Logger(StorageService.name);
   private cloudinaryInitialized = false;
   private bucketVerification?: Promise<void>;
 
@@ -28,7 +30,11 @@ export class StorageService {
 
     if (cloudinaryConfig) {
       this.initCloudinary(cloudinaryConfig);
-      await this.cloudinaryUpload(this.keyToPublicId(key), data);
+      await this.cloudinaryUpload(
+        this.keyToPublicId(key),
+        data,
+        cloudinaryConfig,
+      );
       return key;
     }
 
@@ -183,9 +189,13 @@ export class StorageService {
   }
 
   private getCloudinaryConfig() {
-    const cloudName = this.configService.get<string>('CLOUDINARY_CLOUD_NAME');
-    const apiKey = this.configService.get<string>('CLOUDINARY_API_KEY');
-    const apiSecret = this.configService.get<string>('CLOUDINARY_API_SECRET');
+    const cloudName = this.configService
+      .get<string>('CLOUDINARY_CLOUD_NAME')
+      ?.trim();
+    const apiKey = this.configService.get<string>('CLOUDINARY_API_KEY')?.trim();
+    const apiSecret = this.configService
+      .get<string>('CLOUDINARY_API_SECRET')
+      ?.trim();
 
     if (!cloudName || !apiKey || !apiSecret) {
       return null;
@@ -208,8 +218,32 @@ export class StorageService {
     this.cloudinaryInitialized = true;
   }
 
-  private cloudinaryUpload(publicId: string, data: Buffer) {
+  private cloudinaryUpload(
+    publicId: string,
+    data: Buffer,
+    config: { cloudName: string; apiKey: string; apiSecret: string },
+  ) {
+    if (data.length === 0) {
+      throw new BadRequestException(
+        'La fotografia recibida esta vacia. Capturala nuevamente.',
+      );
+    }
+
     return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const rejectUpload = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        const details = getCloudinaryErrorDetails(error);
+        const safeDetail = redactCloudinarySecrets(details.message, config);
+        this.logger.error(
+          `Cloudinary upload failed (HTTP ${details.httpCode ?? 'unknown'}): ${safeDetail}`,
+        );
+        reject(
+          new InternalServerErrorException(cloudinaryClientMessage(details)),
+        );
+      };
+
       const stream = cloudinary.uploader.upload_stream(
         {
           public_id: publicId,
@@ -218,23 +252,20 @@ export class StorageService {
         },
         (error) => {
           if (error) {
-            reject(
-              new InternalServerErrorException('Cloudinary upload failed.'),
-            );
+            rejectUpload(error);
           } else {
+            if (settled) return;
+            settled = true;
             resolve();
           }
         },
       );
 
       if (stream instanceof Writable) {
+        stream.once('error', rejectUpload);
         stream.end(data);
       } else {
-        reject(
-          new InternalServerErrorException(
-            'Cloudinary upload stream is not writable.',
-          ),
-        );
+        rejectUpload(new Error('Upload stream is not writable.'));
       }
     });
   }
@@ -318,6 +349,62 @@ export class StorageService {
   private getLocalFilePath(key: string) {
     return join(process.cwd(), '.uploads', key);
   }
+}
+
+type CloudinaryErrorDetails = {
+  httpCode?: number;
+  message: string;
+};
+
+function getCloudinaryErrorDetails(error: unknown): CloudinaryErrorDetails {
+  if (!error || typeof error !== 'object') {
+    return { message: 'Unknown Cloudinary error.' };
+  }
+
+  const value = error as Record<string, unknown>;
+  return {
+    httpCode: typeof value.http_code === 'number' ? value.http_code : undefined,
+    message:
+      typeof value.message === 'string'
+        ? value.message
+        : 'Unknown Cloudinary error.',
+  };
+}
+
+function cloudinaryClientMessage(error: CloudinaryErrorDetails) {
+  if (
+    error.httpCode === 401 ||
+    error.httpCode === 403 ||
+    error.httpCode === 404 ||
+    /invalid signature|unknown api[_ ]key|api[_ ]key|authentication|cloud[_ ]name/i.test(
+      error.message,
+    )
+  ) {
+    return 'Cloudinary rechazo las credenciales. Verifica CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET en Railway.';
+  }
+
+  if (
+    error.httpCode === 400 &&
+    /empty|image|format|file|resource type/i.test(error.message)
+  ) {
+    return 'Cloudinary rechazo el archivo de imagen. Captura la foto nuevamente.';
+  }
+
+  if (error.httpCode === 420 || error.httpCode === 429) {
+    return 'Cloudinary alcanzo temporalmente su limite de carga. Intenta nuevamente en unos minutos.';
+  }
+
+  return 'Cloudinary no pudo almacenar la foto. Revisa los logs del servicio API en Railway.';
+}
+
+function redactCloudinarySecrets(
+  message: string,
+  config: { cloudName: string; apiKey: string; apiSecret: string },
+) {
+  return [config.apiSecret, config.apiKey].reduce(
+    (safeMessage, secret) => safeMessage.replaceAll(secret, '[REDACTED]'),
+    message,
+  );
 }
 
 function assertSafeObjectKey(key: string) {

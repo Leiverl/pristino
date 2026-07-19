@@ -1,5 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import { v2 as cloudinary } from 'cloudinary';
 import { Writable } from 'stream';
 import { StorageService } from './storage.service';
 
@@ -41,6 +42,9 @@ describe('StorageService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    values.CLOUDINARY_CLOUD_NAME = 'test-cloud';
+    values.CLOUDINARY_API_KEY = 'test-key';
+    values.CLOUDINARY_API_SECRET = 'test-secret';
     service = new StorageService(configService);
   });
 
@@ -52,6 +56,65 @@ describe('StorageService', () => {
     );
 
     expect(key).toBe('lots/lot-1/photo.jpg');
+  });
+
+  it('trims Cloudinary variables before configuring the SDK', async () => {
+    values.CLOUDINARY_CLOUD_NAME = ' test-cloud ';
+    values.CLOUDINARY_API_KEY = ' test-key ';
+    values.CLOUDINARY_API_SECRET = ' test-secret ';
+
+    await service.upload(
+      'lots/lot-1/photo.jpg',
+      Buffer.from('photo'),
+      'image/jpeg',
+    );
+
+    expect(cloudinary.config).toHaveBeenCalledWith({
+      cloud_name: 'test-cloud',
+      api_key: 'test-key',
+      api_secret: 'test-secret',
+    });
+  });
+
+  it('returns an actionable message when Cloudinary rejects credentials', async () => {
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const uploadStream = cloudinary.uploader.upload_stream as jest.Mock;
+    uploadStream.mockImplementationOnce(
+      (_opts: unknown, callback: (error: unknown) => void) => {
+        const stream = new Writable({
+          write(_chunk: unknown, _encoding: string, next: () => void) {
+            next();
+          },
+        });
+        stream.on('finish', () =>
+          callback({ http_code: 401, message: 'Invalid Signature test-key' }),
+        );
+        return stream;
+      },
+    );
+
+    await expect(
+      service.upload(
+        'lots/lot-1/photo.jpg',
+        Buffer.from('photo'),
+        'image/jpeg',
+      ),
+    ).rejects.toThrow(
+      'Cloudinary rechazo las credenciales. Verifica CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET en Railway.',
+    );
+    expect(logError).toHaveBeenCalledWith(
+      'Cloudinary upload failed (HTTP 401): Invalid Signature [REDACTED]',
+    );
+  });
+
+  it('rejects an empty upload before contacting Cloudinary', async () => {
+    await expect(
+      service.upload('lots/lot-1/photo.jpg', Buffer.alloc(0), 'image/jpeg'),
+    ).rejects.toThrow('La fotografia recibida esta vacia.');
+
+    expect(cloudinary.uploader.upload_stream).not.toHaveBeenCalled();
   });
 
   it.each([

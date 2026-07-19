@@ -110,10 +110,11 @@ function validateProductionEnvironment() {
     );
   }
 
+  const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
   const hasCloudinary = !!(
-    process.env.CLOUDINARY_CLOUD_NAME &&
-    process.env.CLOUDINARY_API_KEY &&
-    process.env.CLOUDINARY_API_SECRET
+    cloudinaryCloudName &&
+    process.env.CLOUDINARY_API_KEY?.trim() &&
+    process.env.CLOUDINARY_API_SECRET?.trim()
   );
   const hasSupabase = !!(
     process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -125,8 +126,8 @@ function validateProductionEnvironment() {
     );
   }
 
-  if (hasCloudinary && process.env.CLOUDINARY_CLOUD_NAME) {
-    if (!/^[a-z0-9]+$/.test(process.env.CLOUDINARY_CLOUD_NAME)) {
+  if (hasCloudinary && cloudinaryCloudName) {
+    if (!/^[a-z][a-z0-9-]{1,127}$/i.test(cloudinaryCloudName)) {
       throw new Error('CLOUDINARY_CLOUD_NAME is invalid.');
     }
   }
