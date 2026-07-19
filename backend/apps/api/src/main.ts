@@ -71,7 +71,6 @@ function validateProductionEnvironment() {
     'CORS_ORIGINS',
     'PUBLIC_REPORT_BASE_URL',
     'LAB_WEBHOOK_SECRET',
-    'LAB_ALLOWED_ACCREDITATIONS',
   ];
   const missing = requiredSecrets.filter((name) => !process.env[name]);
 
@@ -97,13 +96,14 @@ function validateProductionEnvironment() {
     }
   }
 
-  const allowedAccreditations = process.env
-    .LAB_ALLOWED_ACCREDITATIONS!.split(',')
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const allowedAccreditations = process.env.LAB_ALLOWED_ACCREDITATIONS;
   if (
-    !allowedAccreditations.length ||
-    allowedAccreditations.some((value) => !/^[^:,]+:[^,]+$/.test(value))
+    allowedAccreditations &&
+    allowedAccreditations
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .some((value) => !/^[^:,]+:[^,]+$/.test(value))
   ) {
     throw new Error(
       'LAB_ALLOWED_ACCREDITATIONS must contain comma-separated BODY:NUMBER entries.',

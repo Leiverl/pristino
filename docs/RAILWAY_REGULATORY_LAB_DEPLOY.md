@@ -6,17 +6,19 @@ El servicio debe usar `/railway.json`. Su predeploy ejecuta las migraciones
 antes de iniciar el API. `DATABASE_URL` y `DIRECT_URL` deben pertenecer al mismo
 proyecto Supabase y estar disponibles durante el predeploy.
 
-Ademas de las variables productivas existentes, configura:
+No se requiere ninguna variable nueva para desplegar esta funcionalidad. Por
+defecto, el laboratorio real y el sandbox permanecen inactivos.
+
+Cuando exista un laboratorio real, configura:
 
 ```env
 LAB_WEBHOOK_SECRET=<secreto-aleatorio-productivo-de-32-o-mas-caracteres>
-LAB_ALLOWED_ACCREDITATIONS=DISABLED:NO_REAL_LAB_CONFIGURED
-LAB_SANDBOX_ENABLED=false
+LAB_ALLOWED_ACCREDITATIONS=SAE:SAE-LEN-0000
 ```
 
-Mientras no exista un laboratorio real, conserva la acreditacion centinela y
-no compartas `LAB_WEBHOOK_SECRET`. Al integrar uno real, reemplazala por las
-identidades autorizadas en formato `ORGANISMO:NUMERO`, separadas por comas:
+Mientras no exista un laboratorio real, omite `LAB_ALLOWED_ACCREDITATIONS`. El
+API arrancara normalmente y rechazara webhooks productivos de laboratorio. Las
+identidades futuras usan el formato `ORGANISMO:NUMERO`, separadas por comas:
 
 ```env
 LAB_ALLOWED_ACCREDITATIONS=SAE:SAE-LEN-0000,ISO-BODY:LAB-0001
