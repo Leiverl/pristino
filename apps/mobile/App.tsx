@@ -35,7 +35,11 @@ import {
   removePendingInspection,
   setPendingPhotoId,
 } from './src/offline-queue';
-import { hasExactApiOrigin, resolveApiConfiguration } from './src/api-config';
+import {
+  defaultMobileApiUrl,
+  hasExactApiOrigin,
+  resolveApiConfiguration,
+} from './src/api-config';
 import { getInferenceAvailability } from './src/ml/inference';
 
 type Role = 'ADMIN' | 'SUPERVISOR' | 'IMPORTER';
@@ -333,7 +337,7 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const apiConfiguration = resolveApiConfiguration(
-  process.env.EXPO_PUBLIC_API_URL,
+  process.env.EXPO_PUBLIC_API_URL?.trim() || defaultMobileApiUrl,
   __DEV__,
 );
 const sessionKey = 'pristino_session_v2';
@@ -1387,7 +1391,8 @@ function PristinoApp() {
                         selectable={Boolean(apiUrl)}
                       />
                       <Text style={styles.helpText}>
-                        La URL se fija al compilar mediante EXPO_PUBLIC_API_URL. Una sesión nunca se
+                        La aplicación usa el API demostrativo de Pristino por defecto.
+                        EXPO_PUBLIC_API_URL permite reemplazarlo al compilar. Una sesión nunca se
                         reutiliza en un origen diferente.
                       </Text>
                     </Card>

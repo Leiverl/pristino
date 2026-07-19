@@ -2,6 +2,8 @@ export type ApiConfiguration =
   | { apiUrl: string; apiOrigin: string; error: null }
   | { apiUrl: ''; apiOrigin: null; error: string };
 
+export const defaultMobileApiUrl = 'https://pristino-production.up.railway.app';
+
 export function resolveApiConfiguration(
   configuredUrl: string | undefined,
   allowDevelopmentHttp: boolean,

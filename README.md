@@ -40,7 +40,8 @@ npm run dev:mobile     # solo mobile (expo)
 npm run demo:seed
 ```
 
-Requiere `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_API_URL` y `EXPO_PUBLIC_API_URL` según el paquete.
+El backend requiere `DATABASE_URL` y `DIRECT_URL`. Dashboard y mobile usan el API Railway de demostración
+por defecto; `NEXT_PUBLIC_API_URL` y `EXPO_PUBLIC_API_URL` solo son necesarias para reemplazar ese destino.
 
 ## Calidad
 
