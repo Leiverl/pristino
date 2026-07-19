@@ -4,6 +4,7 @@ import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -14,7 +15,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StatusBar as RNStatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -368,9 +368,11 @@ const mobileRefreshPromises = new Map<string, Promise<AuthResponse | null>>();
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <PristinoApp />
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <PristinoApp />
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -418,6 +420,7 @@ function useTheme() {
 
 function PristinoApp() {
   const { colors, mode, styles } = useTheme();
+  const insets = useSafeAreaInsets();
   const inferenceAvailability = getInferenceAvailability();
   const cameraRef = useRef<CameraView | null>(null);
   const busyRef = useRef(false);
@@ -430,9 +433,6 @@ function PristinoApp() {
   const { width } = useWindowDimensions();
   const isCompact = width < 600;
   const isTablet = width >= 720;
-  const safeTop = Platform.OS === 'android'
-    ? (RNStatusBar.currentHeight ?? 28) + 4
-    : 54;
 
   const [reduceMotion, setReduceMotion] = useState(true);
   const apiUrl = apiConfiguration.apiUrl;
@@ -1280,7 +1280,7 @@ function PristinoApp() {
   }
 
   return (
-    <View style={[styles.safeArea, { paddingTop: safeTop }]}>
+    <View style={[styles.safeArea, { paddingTop: Math.max(insets.top, 8) }]}>
       <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
       <KeyboardAvoidingView
         style={styles.keyboardView}
@@ -1288,7 +1288,10 @@ function PristinoApp() {
       >
         <View style={styles.appShell}>
           <ScrollView
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[
+              styles.scrollContent,
+              token && me ? { paddingBottom: 76 + insets.bottom } : null,
+            ]}
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
           >
@@ -2024,6 +2027,7 @@ function PristinoApp() {
             activeMode={activeMode}
             onChange={handleModeChange}
             reduceMotion={reduceMotion}
+            bottomInset={insets.bottom}
           />
         ) : null}
       </View>
@@ -2148,10 +2152,12 @@ function ModeNavigation({
   activeMode,
   onChange,
   reduceMotion,
+  bottomInset,
 }: {
   activeMode: AuthenticatedMode;
   onChange: (mode: AuthenticatedMode) => void;
   reduceMotion: boolean;
+  bottomInset: number;
 }) {
   const { colors, styles } = useTheme();
   const modes: Array<{ id: AuthenticatedMode; label: string }> = [
@@ -2163,7 +2169,10 @@ function ModeNavigation({
   ];
 
   return (
-    <View style={styles.modeNavigation} accessibilityRole="tablist">
+    <View
+      style={[styles.modeNavigation, { paddingBottom: Math.max(bottomInset, 6) }]}
+      accessibilityRole="tablist"
+    >
       {modes.map((mode) => {
         const active = activeMode === mode.id;
         return (
@@ -3729,7 +3738,26 @@ function getQueueScope(user: User, apiOrigin: string): QueueScope {
 }
 
 function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Error no reconocido durante la sincronización.';
+  return error instanceof Error
+    ? normalizeApiErrorMessage(error.message)
+    : 'Error no reconocido durante la sincronización.';
+}
+
+function normalizeApiErrorMessage(message: string, status?: number) {
+  const normalized = message.trim().toLowerCase().replace(/[.!]+$/, '');
+  const translations: Record<string, string> = {
+    'invalid credentials': 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.',
+    unauthorized: 'No fue posible validar tu sesión. Inicia sesión nuevamente.',
+    'forbidden resource': 'Tu cuenta no tiene permiso para realizar esta acción.',
+    'internal server error': 'El servicio tuvo un problema temporal. Intenta nuevamente en unos momentos.',
+  };
+
+  if (translations[normalized]) return translations[normalized];
+  if (!message.trim() && status === 401) {
+    return 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.';
+  }
+
+  return message.trim() || 'La solicitud no pudo completarse.';
 }
 
 class ApiRequestError extends Error {
@@ -3785,11 +3813,14 @@ async function apiRequest<T>(
       | null;
 
     if (Array.isArray(errorPayload?.message)) {
-      throw new ApiRequestError(errorPayload.message.join(' '), response.status);
+      throw new ApiRequestError(
+        normalizeApiErrorMessage(errorPayload.message.join(' '), response.status),
+        response.status,
+      );
     }
 
     throw new ApiRequestError(
-      errorPayload?.message ?? 'La solicitud no pudo completarse.',
+      normalizeApiErrorMessage(errorPayload?.message ?? '', response.status),
       response.status,
     );
   }
@@ -4105,7 +4136,7 @@ function createStyles(colors: ThemeColors) {
     borderTopWidth: 1,
     borderTopColor: colors.line,
     paddingTop: 4,
-    paddingBottom: Platform.OS === 'ios' ? 22 : 6,
+    paddingBottom: 6,
     paddingHorizontal: 4,
   },
   modeButton: {

@@ -1874,6 +1874,23 @@ function StatusMessage({ error, success }: { error: string | null; success: stri
   );
 }
 
+function normalizeApiErrorMessage(message: string, status?: number) {
+  const normalized = message.trim().toLowerCase().replace(/[.!]+$/, '');
+  const translations: Record<string, string> = {
+    'invalid credentials': 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.',
+    unauthorized: 'No fue posible validar tu sesión. Inicia sesión nuevamente.',
+    'forbidden resource': 'Tu cuenta no tiene permiso para realizar esta acción.',
+    'internal server error': 'El servicio tuvo un problema temporal. Intenta nuevamente en unos momentos.',
+  };
+
+  if (translations[normalized]) return translations[normalized];
+  if (!message.trim() && status === 401) {
+    return 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.';
+  }
+
+  return message.trim() || 'La solicitud no pudo completarse.';
+}
+
 async function apiRequest<T>(
   path: string,
   token: string | null,
@@ -1923,10 +1940,10 @@ async function apiRequest<T>(
       | null;
 
     if (Array.isArray(errorPayload?.message)) {
-      throw new Error(errorPayload.message.join(' '));
+      throw new Error(normalizeApiErrorMessage(errorPayload.message.join(' '), response.status));
     }
 
-    throw new Error(errorPayload?.message ?? 'La solicitud no pudo completarse.');
+    throw new Error(normalizeApiErrorMessage(errorPayload?.message ?? '', response.status));
   }
 
   return (await response.json()) as T;
