@@ -220,6 +220,7 @@ export function DashboardShell() {
   const [lotDetailSuccess, setLotDetailSuccess] = useState<string | null>(null);
   const [isLotDetailLoading, setIsLotDetailLoading] = useState(false);
   const [generatingReport, setGeneratingReport] = useState(false);
+  const [simulatingLabId, setSimulatingLabId] = useState<string | null>(null);
   const [openingReportId, setOpeningReportId] = useState<string | null>(null);
   const [reportLinks, setReportLinks] = useState<Record<string, { reportUrl: string | null; publicReportUrl: string | null }>>({});
   const lotDetailRequest = useRef(0);
@@ -545,6 +546,31 @@ export function DashboardShell() {
         handleError(requestError);
       }
     });
+  }
+
+  async function handleSimulateLaboratory(inspectionId: string) {
+    if (!token || simulatingLabId) return;
+
+    setError(null);
+    setSuccess(null);
+    setSimulatingLabId(inspectionId);
+    try {
+      await apiRequest(
+        `/webhooks/lab-result/sandbox/${encodeURIComponent(inspectionId)}/simulate`,
+        token,
+        'POST',
+        {},
+      );
+      setSuccess('Resultado ficticio generado. Quedo marcado como sandbox no certificable.');
+      await loadDashboard(token);
+      if (selectedLotIdRef.current) {
+        await loadLotDetail(selectedLotIdRef.current, token);
+      }
+    } catch (requestError) {
+      handleError(requestError);
+    } finally {
+      setSimulatingLabId(null);
+    }
   }
 
   async function handleGenerateReport() {
@@ -1023,7 +1049,7 @@ export function DashboardShell() {
                   />
                 ) : (
                   <div className="inspection-list">
-                    {inspections.slice(0, 8).map((inspection) => {
+                    {inspections.map((inspection) => {
                       const isSigned = hasSignedAnalyticalEvidence(inspection);
                       const isSandbox = inspection.laboratoryEvidence?.environment === 'SANDBOX';
                       const hasSignedReference =
@@ -1066,6 +1092,18 @@ export function DashboardShell() {
                             />
                           </dl>
                           <p className="record__meta">Referencia: {inspection.labReportRef ?? 'Sin referencia'}</p>
+                          {!inspection.laboratoryEvidence && (me.role === 'ADMIN' || me.role === 'SUPERVISOR') ? (
+                            <button
+                              className="button button--ghost form-block"
+                              type="button"
+                              disabled={simulatingLabId !== null}
+                              onClick={() => void handleSimulateLaboratory(inspection.id)}
+                            >
+                              {simulatingLabId === inspection.id
+                                ? 'Generando resultado ficticio...'
+                                : 'Generar resultado ficticio'}
+                            </button>
+                          ) : null}
                           {inspection.laboratoryEvidence ? (
                             <div className="operational-note">
                               <p>Laboratorio: {inspection.laboratoryEvidence.laboratoryName} ({inspection.laboratoryEvidence.laboratoryCountryCode})</p>

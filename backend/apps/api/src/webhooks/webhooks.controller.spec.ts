@@ -4,16 +4,18 @@ import {
   LaboratoryEnvironment,
   LaboratoryMethodType,
   LaboratorySamplePart,
+  Role,
 } from '@prisma/client';
 import { createHmac } from 'crypto';
+import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { WebhooksController } from './webhooks.controller';
 import type { WebhooksService } from './webhooks.service';
 
 describe('WebhooksController', () => {
   const secret = 'a'.repeat(32);
-  const sandboxSecret = 's'.repeat(32);
   const service = {
     receiveLabResult: jest.fn().mockResolvedValue({ received: true }),
+    simulateLabResult: jest.fn().mockResolvedValue({ received: true }),
   };
   const controller = new WebhooksController(
     service as unknown as WebhooksService,
@@ -23,8 +25,6 @@ describe('WebhooksController', () => {
           ({
             LAB_WEBHOOK_SECRET: secret,
             LAB_ALLOWED_ACCREDITATIONS: 'SAE:SAE-LEN-001',
-            LAB_SANDBOX_ENABLED: 'true',
-            LAB_SANDBOX_WEBHOOK_SECRET: sandboxSecret,
           })[name],
       ),
     } as unknown as ConfigService,
@@ -66,7 +66,7 @@ describe('WebhooksController', () => {
   const rawBody = Buffer.from(JSON.stringify(dto));
   const nonce = '86c0f79e-6daa-4e61-a6b5-34de65fbbb96';
 
-  beforeEach(() => service.receiveLabResult.mockClear());
+  beforeEach(() => jest.clearAllMocks());
 
   it('accepts an authentic fresh request', async () => {
     const timestamp = String(Math.floor(Date.now() / 1000));
@@ -88,23 +88,26 @@ describe('WebhooksController', () => {
     );
   });
 
-  it('routes sandbox signatures to non-production evidence', async () => {
-    const timestamp = String(Math.floor(Date.now() / 1000));
-    const signature = sign(timestamp, nonce, rawBody, sandboxSecret);
+  it('routes authenticated internal simulations without a laboratory key', async () => {
+    const user: AuthenticatedUser = {
+      sub: 'user-1',
+      sid: 'session-1',
+      email: 'supervisor@example.com',
+      name: 'Supervisor',
+      role: Role.SUPERVISOR,
+      companyId: 'company-1',
+    };
 
-    await controller.receiveSandboxLabResult(
-      dto,
-      { rawBody } as never,
-      timestamp,
-      nonce,
-      signature,
+    await controller.simulateSandboxLabResult(
+      'inspection-1',
+      { metabisulfitePpm: 25, wssvDetected: false },
+      user,
     );
 
-    expect(service.receiveLabResult).toHaveBeenCalledWith(
-      dto,
-      nonce,
-      expect.stringMatching(/^[a-f0-9]{64}$/),
-      LaboratoryEnvironment.SANDBOX,
+    expect(service.simulateLabResult).toHaveBeenCalledWith(
+      'inspection-1',
+      { metabisulfitePpm: 25, wssvDetected: false },
+      user,
     );
   });
 

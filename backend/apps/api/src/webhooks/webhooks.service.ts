@@ -7,13 +7,18 @@ import {
   LabResultSource,
   LaboratoryEnvironment,
   LaboratoryAnalyte,
+  LaboratoryConcentrationUnit,
   LaboratoryConcentrationBasis,
   LaboratoryMethodType,
+  LaboratorySamplePart,
   Prisma,
 } from '@prisma/client';
+import { createHash, randomUUID } from 'crypto';
+import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { InspectionsService } from '../inspections/inspections.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LabResultDto } from './dto/lab-result.dto';
+import { SimulateLabResultDto } from './dto/simulate-lab-result.dto';
 
 @Injectable()
 export class WebhooksService {
@@ -21,6 +26,91 @@ export class WebhooksService {
     private readonly inspectionsService: InspectionsService,
     private readonly prisma: PrismaService,
   ) {}
+
+  async simulateLabResult(
+    inspectionId: string,
+    input: SimulateLabResultDto,
+    requestUser: AuthenticatedUser,
+  ) {
+    await this.inspectionsService.findOne(inspectionId, requestUser);
+    const nonce = randomUUID();
+    const now = new Date().toISOString();
+    const certificateReference = `SANDBOX-${Date.now()}-${nonce.slice(0, 8)}`;
+    const certificateDocument = JSON.stringify({
+      sandbox: true,
+      inspectionId,
+      certificateReference,
+      generatedBy: requestUser.sub,
+      issuedAt: now,
+    });
+    const dto: LabResultDto = {
+      inspectionId,
+      laboratory: {
+        name: 'Laboratorio Acuicola Pristino - FICTICIO',
+        countryCode: 'EC',
+        accreditation: {
+          body: 'SANDBOX',
+          number: 'NO-ACREDITADO-FICTICIO',
+          scope: 'Simulacion interna sin validez regulatoria ni comercial',
+        },
+      },
+      certificate: {
+        reference: certificateReference,
+        sha256: createHash('sha256').update(certificateDocument).digest('hex'),
+        issuedAt: now,
+      },
+      metabisulfite: {
+        value: input.metabisulfitePpm ?? 42.6,
+        unit: LaboratoryConcentrationUnit.MG_KG,
+        basis: LaboratoryConcentrationBasis.EDIBLE_PORTION,
+        sample: {
+          id: `META-${randomUUID()}`,
+          part: LaboratorySamplePart.EDIBLE_MUSCLE,
+          collectedAt: now,
+          receivedAt: now,
+        },
+        method: {
+          type: LaboratoryMethodType.IODOMETRY,
+          code: 'SANDBOX-META-IOD-01',
+          name: 'Determinacion yodometrica ficticia de sulfitos',
+          version: 'SIM-2026.1',
+        },
+        analyzedAt: now,
+        limitOfDetection: 1,
+        limitOfQuantification: 3,
+        uncertainty: 2.1,
+      },
+      wssv: {
+        detected: input.wssvDetected ?? false,
+        sample: {
+          id: `WSSV-${randomUUID()}`,
+          part: LaboratorySamplePart.PLEOPOD,
+          collectedAt: now,
+          receivedAt: now,
+        },
+        method: {
+          type: LaboratoryMethodType.QPCR,
+          code: 'SANDBOX-WSSV-QPCR-01',
+          name: 'WSSV qPCR ficticio dirigido a VP28',
+          version: 'SIM-2026.1',
+        },
+        analyzedAt: now,
+        targetGene: 'VP28',
+        ...(input.wssvDetected ? { cycleThreshold: 28.4 } : {}),
+      },
+    };
+    const payloadHash = createHash('sha256')
+      .update(JSON.stringify(dto))
+      .digest('hex');
+
+    // findOne above enforces company access before immutable evidence is created.
+    return this.receiveLabResult(
+      dto,
+      nonce,
+      payloadHash,
+      LaboratoryEnvironment.SANDBOX,
+    );
+  }
 
   async receiveLabResult(
     dto: LabResultDto,

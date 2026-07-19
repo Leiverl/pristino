@@ -4,7 +4,10 @@ import {
   LaboratoryConcentrationUnit,
   LaboratoryMethodType,
   LaboratorySamplePart,
+  LaboratoryEnvironment,
+  Role,
 } from '@prisma/client';
+import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import type { InspectionsService } from '../inspections/inspections.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { LabResultDto } from './dto/lab-result.dto';
@@ -13,6 +16,7 @@ import { WebhooksService } from './webhooks.service';
 describe('WebhooksService laboratory evidence', () => {
   const applyLabResultInTransaction = jest.fn();
   const recalculateSemaphoreInTransaction = jest.fn();
+  const findInspection = jest.fn();
   const findUnique = jest.fn();
   const createEvent = jest.fn();
   const updateEvent = jest.fn();
@@ -31,6 +35,7 @@ describe('WebhooksService laboratory evidence', () => {
     {
       applyLabResultInTransaction,
       recalculateSemaphoreInTransaction,
+      findOne: findInspection,
     } as unknown as InspectionsService,
     { $transaction: transaction } as unknown as PrismaService,
   );
@@ -46,6 +51,55 @@ describe('WebhooksService laboratory evidence', () => {
       conductedAt: new Date('2026-07-17T07:00:00.000Z'),
     });
     recalculateSemaphoreInTransaction.mockResolvedValue([]);
+    findInspection.mockResolvedValue({
+      id: 'inspection-1',
+      conductedAt: new Date('2026-07-17T07:00:00.000Z'),
+    });
+  });
+
+  it('creates complete sandbox evidence without laboratory credentials', async () => {
+    const user: AuthenticatedUser = {
+      sub: 'user-1',
+      sid: 'session-1',
+      email: 'supervisor@example.com',
+      name: 'Supervisor',
+      role: Role.SUPERVISOR,
+      companyId: 'company-1',
+    };
+
+    const response = await service.simulateLabResult(
+      'inspection-1',
+      { metabisulfitePpm: 18.5, wssvDetected: false },
+      user,
+    );
+
+    expect(findInspection).toHaveBeenCalledWith('inspection-1', user);
+    const simulationCalls = createEvidence.mock.calls as unknown as Array<
+      [
+        {
+          data: {
+            inspectionId: string;
+            laboratoryName: string;
+            environment: LaboratoryEnvironment;
+          };
+        },
+      ]
+    >;
+    expect(simulationCalls[0]?.[0].data).toMatchObject({
+      inspectionId: 'inspection-1',
+      laboratoryName: 'Laboratorio Acuicola Pristino - FICTICIO',
+      environment: LaboratoryEnvironment.SANDBOX,
+    });
+    expect(applyLabResultInTransaction).toHaveBeenCalledWith(
+      'inspection-1',
+      expect.objectContaining({
+        labMetabisulfite: 18.5,
+        labWssvResult: false,
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(response).toEqual(expect.objectContaining({ received: true }));
   });
 
   it('persists the signed payload and structured analyses atomically', async () => {

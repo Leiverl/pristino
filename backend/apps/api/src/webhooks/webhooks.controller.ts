@@ -1,9 +1,9 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Headers,
   HttpCode,
+  Param,
   Post,
   Req,
   UnauthorizedException,
@@ -11,10 +11,14 @@ import {
 import type { RawBodyRequest } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
-import { LaboratoryEnvironment } from '@prisma/client';
+import { LaboratoryEnvironment, Role } from '@prisma/client';
 import type { Request } from 'express';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
+import { Roles } from '../common/decorators/roles.decorator';
+import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { LabResultDto } from './dto/lab-result.dto';
+import { SimulateLabResultDto } from './dto/simulate-lab-result.dto';
 import { WebhooksService } from './webhooks.service';
 
 const MAX_WEBHOOK_AGE_SECONDS = 300;
@@ -54,43 +58,19 @@ export class WebhooksController {
     );
   }
 
-  @Public()
-  @Post('lab-result/sandbox')
+  @Roles(Role.ADMIN, Role.SUPERVISOR)
+  @Post('lab-result/sandbox/:inspectionId/simulate')
   @HttpCode(200)
-  receiveSandboxLabResult(
-    @Body() dto: LabResultDto,
-    @Req() request: RawBodyRequest<Request>,
-    @Headers('x-webhook-timestamp') timestamp?: string,
-    @Headers('x-webhook-nonce') nonce?: string,
-    @Headers('x-webhook-signature') signature?: string,
+  simulateSandboxLabResult(
+    @Param('inspectionId') inspectionId: string,
+    @Body() dto: SimulateLabResultDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    const productionSandboxIsConfirmed =
-      process.env.NODE_ENV !== 'production' ||
-      this.configService.get<string>('LAB_SANDBOX_PRODUCTION_CONFIRMATION') ===
-        'I_ACCEPT_FICTITIOUS_SANDBOX_DATA';
-    if (
-      this.configService.get<string>('LAB_SANDBOX_ENABLED') !== 'true' ||
-      !productionSandboxIsConfirmed
-    ) {
-      throw new ForbiddenException('Laboratory sandbox is disabled.');
-    }
-    const payloadHash = this.verifyRequest(
-      'LAB_SANDBOX_WEBHOOK_SECRET',
-      request,
-      timestamp,
-      nonce,
-      signature,
-    );
-    return this.webhooksService.receiveLabResult(
-      dto,
-      nonce!,
-      payloadHash,
-      LaboratoryEnvironment.SANDBOX,
-    );
+    return this.webhooksService.simulateLabResult(inspectionId, dto, user);
   }
 
   private verifyRequest(
-    secretName: 'LAB_WEBHOOK_SECRET' | 'LAB_SANDBOX_WEBHOOK_SECRET',
+    secretName: 'LAB_WEBHOOK_SECRET',
     request: RawBodyRequest<Request>,
     timestamp?: string,
     nonce?: string,

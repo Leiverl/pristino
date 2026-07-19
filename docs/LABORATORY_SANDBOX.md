@@ -1,57 +1,28 @@
 # Laboratorio sandbox
 
-El sandbox reproduce el contrato operativo de un laboratorio: expediente
-estructurado, identificacion y acreditacion ficticias, muestra, metodo,
-cronologia, limites analiticos, hash del certificado, nonce y firma HMAC.
+El sandbox interno reproduce un expediente de laboratorio completo con
+identificacion ficticia, muestras, metodos, cronologia, limites analiticos,
+hash SHA-256 del certificado y trazabilidad inmutable.
 
-La evidencia se guarda con `environment=SANDBOX`. Aunque la firma sea valida,
-el semaforo, los reportes y los clientes nunca la tratan como evidencia
-analitica productiva. En produccion el endpoint solo se habilita temporalmente
-con una confirmacion explicita y un secreto independiente.
+No requiere variables, secretos ni servicios externos. Un usuario `ADMIN` o
+`SUPERVISOR` abre **Evidencia** en el dashboard y pulsa **Generar resultado
+ficticio** sobre una inspeccion sin evidencia estructurada.
 
-## Configuracion local
+El API autentica al usuario, verifica que pueda acceder a la empresa de la
+inspeccion y genera valores ficticios realistas para metabisulfito y WSSV. La
+evidencia queda almacenada con `environment=SANDBOX` y referencias que indican
+expresamente que no esta acreditada.
 
-En el entorno del API:
-
-```env
-LAB_SANDBOX_ENABLED=true
-LAB_SANDBOX_WEBHOOK_SECRET=use-at-least-32-random-characters
-```
-
-Para una prueba remota temporal en Railway tambien se requiere:
-
-```env
-LAB_SANDBOX_PRODUCTION_CONFIRMATION=I_ACCEPT_FICTITIOUS_SANDBOX_DATA
-```
-
-Al terminar, cambia `LAB_SANDBOX_ENABLED=false` y elimina el secreto y la
-confirmacion del sandbox.
-
-Para enviar un resultado ficticio a una inspeccion local:
-
-```powershell
-$env:LAB_SANDBOX_WEBHOOK_SECRET='use-at-least-32-random-characters'
-$env:LAB_SANDBOX_INSPECTION_ID='inspection-id'
-npm.cmd run lab:sandbox:send
-```
-
-Opcionales: `LAB_SANDBOX_METABISULFITE_PPM` y
-`LAB_SANDBOX_WSSV_DETECTED=true`. Un destino remoto exige la confirmacion
-explicita indicada por el script.
-
-```powershell
-$env:LAB_SANDBOX_API_BASE_URL='https://api.example.com'
-$env:LAB_SANDBOX_REMOTE_CONFIRMATION='I_UNDERSTAND_SANDBOX_DATA_WILL_BE_CREATED'
-```
-
-Una inspeccion usada por el sandbox debe considerarse descartable: la
-evidencia firmada es inmutable y no se promociona a produccion. Para una prueba
-productiva posterior se debe crear una inspeccion nueva y recibir un webhook
-del laboratorio real con `LAB_WEBHOOK_SECRET`.
+Aunque el expediente sea tecnicamente completo, nunca se considera evidencia
+analitica productiva, no puede habilitar GREEN y se muestra como **SANDBOX
+FICTICIO - no certificable** en dashboard, mobile, reportes y visor publico.
+La evidencia es inmutable; una inspeccion usada para simulacion debe tratarse
+como descartable.
 
 ## Integracion productiva futura
 
-El laboratorio real usa `POST /webhooks/lab-result`, firma los bytes exactos de
-`<timestamp>.<nonce>.<raw-json-body>` y debe presentar una acreditacion incluida
-en `LAB_ALLOWED_ACCREDITATIONS`, por ejemplo `SAE:SAE-LEN-0000`. Nunca se debe
-reutilizar el secreto sandbox como secreto productivo.
+El laboratorio real usara `POST /webhooks/lab-result`, firma HMAC sobre los
+bytes exactos de `<timestamp>.<nonce>.<raw-json-body>` y presentara una
+acreditacion incluida en `LAB_ALLOWED_ACCREDITATIONS`. Hasta configurar
+`LAB_WEBHOOK_SECRET` y la lista de acreditaciones, ese canal permanece cerrado
+sin impedir el arranque ni el uso del sandbox interno.
