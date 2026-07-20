@@ -1,8 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AccessibilityInfo,
@@ -58,6 +59,9 @@ type LabSimulationInput = {
 };
 type StatusTone = 'green' | 'yellow' | 'red' | 'neutral';
 type ThemeMode = 'light' | 'dark';
+type ToastTone = 'success' | 'error' | 'info';
+type ToastState = { id: number; message: string; tone: ToastTone };
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 type User = {
   id: string;
@@ -438,8 +442,8 @@ function PristinoApp() {
   const insets = useSafeAreaInsets();
   const inferenceAvailability = getInferenceAvailability();
   const cameraRef = useRef<CameraView | null>(null);
-  const scrollRef = useRef<ScrollView | null>(null);
   const busyRef = useRef(false);
+  const toastIdRef = useRef(0);
   const inspectionRequestIdRef = useRef(Crypto.randomUUID());
   const draftPhotoIdRef = useRef<string | null>(null);
   const traceRequestRef = useRef(0);
@@ -479,8 +483,11 @@ function PristinoApp() {
   } | null>(null);
   const [simulatingLabId, setSimulatingLabId] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
-  const [error, setError] = useState<string | null>(apiConfiguration.error);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(() =>
+    apiConfiguration.error
+      ? { id: 0, message: 'No fue posible conectar con el servicio. Contacta al administrador.', tone: 'error' }
+      : null,
+  );
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [inspectionForm, setInspectionForm] = useState(defaultInspectionForm);
@@ -533,13 +540,13 @@ function PristinoApp() {
   }, [activeMode, selectedLotId, sessionOrigin, token]);
 
   useEffect(() => {
-    if (!error && !success) return;
-
-    const frame = requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [error, reduceMotion, success]);
+    if (!toast) return;
+    const duration = toast.tone === 'error' ? 5600 : 3400;
+    const timeout = setTimeout(() => {
+      setToast((current) => (current?.id === toast.id ? null : current));
+    }, duration);
+    return () => clearTimeout(timeout);
+  }, [toast]);
 
   function runAction(action: () => Promise<void>) {
     if (busyRef.current) return;
@@ -585,10 +592,10 @@ function PristinoApp() {
     authenticatedOrigin = sessionOrigin,
   ) {
     if (!apiConfiguration.apiOrigin) {
-      throw new Error(apiConfiguration.error ?? 'La configuración del API no es válida.');
+      throw new Error('No fue posible conectar con el servicio. Contacta al administrador.');
     }
     if (currentToken && authenticatedOrigin !== apiConfiguration.apiOrigin) {
-      throw new Error('La sesión no pertenece al origen configurado del API.');
+      throw new Error('La sesión ya no es válida para este servicio. Inicia sesión nuevamente.');
     }
 
     return apiRequest<T>(
@@ -606,7 +613,7 @@ function PristinoApp() {
     currentToken: string,
     authenticatedOrigin = sessionOrigin,
   ) {
-    setError(null);
+    setToast(null);
 
     try {
       const [profile, lotsResponse, rulesResponse] = await Promise.all([
@@ -721,16 +728,20 @@ function PristinoApp() {
 
   function handleError(value: unknown) {
     if (value instanceof Error) {
-      setError(value.message);
+      showToast(value.message, 'error');
       return;
     }
 
-    setError('Ocurrió un error inesperado. Intenta nuevamente.');
+    showToast('Ocurrió un error inesperado. Intenta nuevamente.', 'error');
+  }
+
+  function showToast(message: string, tone: ToastTone) {
+    toastIdRef.current += 1;
+    setToast({ id: toastIdRef.current, message, tone });
   }
 
   function clearMessages() {
-    setError(null);
-    setSuccess(null);
+    setToast(null);
   }
 
   function resetInspectionDraft() {
@@ -815,6 +826,7 @@ function PristinoApp() {
       } finally {
         await clearStoredSession(storedSession?.apiOrigin);
         clearSessionState();
+        showToast('Sesión cerrada correctamente.', 'info');
       }
     });
   }
@@ -825,7 +837,7 @@ function PristinoApp() {
     runAction(async () => {
       try {
         if (!apiConfiguration.apiOrigin) {
-          throw new Error(apiConfiguration.error ?? 'La configuración del API no es válida.');
+          throw new Error('No fue posible conectar con el servicio. Contacta al administrador.');
         }
         const response = await request<AuthResponse>(
           '/auth/login',
@@ -842,7 +854,7 @@ function PristinoApp() {
         setInspectionStage('lot');
         setLoginForm((current) => ({ ...current, password: '' }));
         await loadDashboard(response.accessToken, apiConfiguration.apiOrigin);
-        setSuccess('Sesión iniciada. Credenciales guardadas en el almacén seguro.');
+        showToast(`Bienvenido, ${response.user.name.split(' ')[0]}. Sesión iniciada.`, 'success');
       } catch (authError) {
         handleError(authError);
       }
@@ -888,16 +900,18 @@ function PristinoApp() {
               wssvProvenance: 'MODEL_UNVALIDATED',
               wssvModelVersion: analysis.modelVersion,
             }));
-            setSuccess('Foto capturada y cribado WSSV completado en el dispositivo.');
+            showToast('Foto capturada y análisis WSSV completado.', 'success');
           } else {
-            setSuccess(
+            showToast(
               'Foto capturada. El modelo no obtuvo una conclusión; completa la evaluación manual.',
+              'info',
             );
           }
         } catch (analysisError) {
           setWssvAnalysis({ status: 'error', message: getErrorMessage(analysisError) });
-          setSuccess(
+          showToast(
             'Foto capturada. El cribado automático no estuvo disponible; puedes continuar manualmente.',
+            'info',
           );
         }
       } catch (captureError) {
@@ -957,7 +971,7 @@ function PristinoApp() {
             setLastInspection(null);
             setLastReport(null);
             setLastAnchor(null);
-            setSuccess('Sin conexión. La inspección quedó en la cola local para sincronización.');
+            showToast('Sin conexión. La inspección quedó guardada para sincronizar después.', 'info');
             return;
           }
 
@@ -989,10 +1003,11 @@ function PristinoApp() {
           setInspectionStage('lot');
           setLastReport(null);
           setLastAnchor(null);
-          setSuccess(
+          showToast(
             inspectionPayload.source === 'MODEL_UNVALIDATED'
               ? 'Inspección con cribado WSSV registrada. El servidor mantuvo la evidencia como no validada.'
               : 'Inspección manual registrada. El semáforo fue recalculado por el servidor.',
+            'success',
           );
           await loadDashboard(token);
           await loadLotTrace(selectedLotId, token);
@@ -1063,7 +1078,10 @@ function PristinoApp() {
           setLastInspection(null);
           setLastReport(null);
           setLastAnchor(null);
-          setSuccess(`${synchronized} inspecciones sincronizadas; ${failed} pendientes de reintento.`);
+          showToast(
+            `${synchronized} inspecciones sincronizadas; ${failed} pendientes de reintento.`,
+            failed > 0 ? 'info' : 'success',
+          );
       } catch (syncError) {
         handleError(syncError);
       }
@@ -1104,8 +1122,9 @@ function PristinoApp() {
           'POST',
           input,
         );
-        setSuccess(
+        showToast(
           'Resultado ficticio emitido. Quedó identificado como sandbox no certificable.',
+          'success',
         );
         await loadDashboard(token);
         await loadLotTrace(selectedLotId, token);
@@ -1150,7 +1169,7 @@ function PristinoApp() {
             publicReportUrl: report.publicReportUrl,
           });
           setLastAnchor(null);
-          setSuccess('Reporte creado. Se está registrando el anclaje configurado.');
+          showToast('Reporte creado. Registrando el anclaje de integridad.', 'info');
 
           try {
             const anchor = await request<AnchorResponse>(
@@ -1159,14 +1178,14 @@ function PristinoApp() {
               'POST',
             );
             setLastAnchor(anchor);
-            setSuccess(`Reporte y anclaje creados. Método registrado: ${anchor.method}.`);
+            showToast(`Reporte y anclaje creados. Método: ${anchor.method}.`, 'success');
           } catch (anchorError) {
             const detail =
               anchorError instanceof Error ? anchorError.message : 'respuesta no reconocida';
-            setError(
+            showToast(
               `El reporte fue creado y permanece disponible, pero el anclaje falló: ${detail}`,
+              'error',
             );
-            setSuccess(null);
           }
 
           await loadDashboard(token);
@@ -1251,7 +1270,7 @@ function PristinoApp() {
           'POST',
         );
         setLastAnchor(anchor);
-        setSuccess(`Anclaje registrado para el reporte existente. Método: ${anchor.method}.`);
+        showToast(`Anclaje registrado. Método: ${anchor.method}.`, 'success');
         await loadLotTrace(selectedLotId, token);
       } catch (anchorError) {
         handleError(anchorError);
@@ -1328,7 +1347,7 @@ function PristinoApp() {
           setHealthRecordForm(defaultHealthRecordForm);
           setLastReport(null);
           setLastAnchor(null);
-          setSuccess('Registro sanitario agregado. Genera un nuevo reporte para incluir este cambio.');
+          showToast('Registro sanitario agregado. Ya puedes generar un reporte actualizado.', 'success');
           await loadLotTrace(selectedLotId, token);
       } catch (recordError) {
         handleError(recordError);
@@ -1360,7 +1379,6 @@ function PristinoApp() {
       >
         <View style={styles.appShell}>
           <ScrollView
-            ref={scrollRef}
             contentContainerStyle={[
               styles.scrollContent,
               token && me ? { paddingBottom: 76 + insets.bottom } : null,
@@ -1371,28 +1389,21 @@ function PristinoApp() {
             <View style={[styles.content, width >= 720 ? styles.contentTablet : null]}>
               <AppHeader pendingCount={pendingCount} />
 
-              {error || success ? (
-                <MotionPanel key={error ?? success} reduceMotion={reduceMotion}>
-                  <View
-                    style={[styles.message, error ? styles.messageError : styles.messageSuccess]}
-                    accessibilityLiveRegion={error ? 'assertive' : 'polite'}
-                    accessibilityRole={error ? 'alert' : undefined}
-                  >
-                    <Text style={styles.messageCode}>{error ? 'ATENCIÓN' : 'REGISTRO'}</Text>
-                    <Text style={styles.messageText}>{error ?? success}</Text>
-                  </View>
-                </MotionPanel>
-              ) : null}
-
               {!token || !me ? (
-                <>
-                <View style={[styles.authLayout, isCompact ? styles.stackLayout : null]}>
+                <View style={styles.authLayout}>
                   <View style={styles.authPrimary}>
                     <Card code="ACCESO" title="Ingreso de personal autorizado">
                       <Text style={styles.bodyText}>
-                        Usa las credenciales asignadas por tu organización. La sesión se conserva en el
-                        almacén seguro del dispositivo.
+                        Ingresa con las credenciales asignadas por tu organización.
                       </Text>
+                      {!apiConfiguration.apiOrigin ? (
+                        <View style={styles.serviceNotice} accessibilityRole="alert">
+                          <Ionicons name="cloud-offline-outline" size={20} color={colors.trafficRed} />
+                          <Text style={styles.serviceNoticeText}>
+                            El servicio no está disponible. Contacta al administrador.
+                          </Text>
+                        </View>
+                      ) : null}
                       <FormField
                         label="Correo electrónico"
                         value={loginForm.email}
@@ -1433,26 +1444,7 @@ function PristinoApp() {
                       </View>
                     </Card>
                   </View>
-
-                  <View style={styles.authSecondary}>
-                    <Card
-                      code="ENTORNO"
-                      title={apiConfiguration.apiOrigin ? 'Conexión configurada' : 'Configuración requerida'}
-                    >
-                      <InfoRow
-                        label="URL base del API"
-                        value={apiUrl || 'EXPO_PUBLIC_API_URL no definida'}
-                        selectable={Boolean(apiUrl)}
-                      />
-                      <Text style={styles.helpText}>
-                        La aplicación usa el API demostrativo de Pristino por defecto.
-                        EXPO_PUBLIC_API_URL permite reemplazarlo al compilar. Una sesión nunca se
-                        reutiliza en un origen diferente.
-                      </Text>
-                    </Card>
-                  </View>
                 </View>
-                </>
               ) : (
                 <>
 
@@ -2148,6 +2140,16 @@ function PristinoApp() {
             bottomInset={insets.bottom}
           />
         ) : null}
+        {toast ? (
+          <Toast
+            key={toast.id}
+            message={toast.message}
+            tone={toast.tone}
+            reduceMotion={reduceMotion}
+            bottomOffset={token && me ? 76 + insets.bottom : 16 + insets.bottom}
+            onDismiss={() => setToast(null)}
+          />
+        ) : null}
       </View>
     </KeyboardAvoidingView>
   </View>
@@ -2157,6 +2159,7 @@ function PristinoApp() {
 function AppHeader({ pendingCount }: { pendingCount: number }) {
   const { colors, mode, styles, toggleTheme } = useTheme();
   const themeLabel = mode === 'light' ? 'Tema oscuro' : 'Tema claro';
+  const themeIcon: IoniconName = mode === 'light' ? 'moon-outline' : 'sunny-outline';
 
   return (
     <View style={styles.header}>
@@ -2183,7 +2186,7 @@ function AppHeader({ pendingCount }: { pendingCount: number }) {
           accessibilityLabel={themeLabel}
           accessibilityState={{ checked: mode === 'dark' }}
         >
-          <Text style={styles.themeToggleText}>{themeLabel}</Text>
+          <Ionicons name={themeIcon} size={21} color={colors.salt} />
         </Pressable>
       </View>
     </View>
@@ -2221,7 +2224,6 @@ function ProfileView({
           <Text style={styles.sessionEmail} selectable>{me.email}</Text>
         </View>
         <InfoRow label="Rol" value={formatRole(me.role)} />
-        <InfoRow label="ID" value={me.id} selectable mono />
       </Card>
       <Card code="SINCRONIZACIÓN" title="Cola local">
         <View style={styles.syncContent}>
@@ -2258,12 +2260,12 @@ function ProfileView({
   );
 }
 
-const modeIcons: Record<AuthenticatedMode, string> = {
-  overview: '◉',
-  inspection: '◇',
-  health: '♥',
-  evidence: '▣',
-  profile: '◎',
+const modeIcons: Record<AuthenticatedMode, { active: IoniconName; inactive: IoniconName }> = {
+  overview: { active: 'grid', inactive: 'grid-outline' },
+  inspection: { active: 'scan', inactive: 'scan-outline' },
+  health: { active: 'shield-checkmark', inactive: 'shield-checkmark-outline' },
+  evidence: { active: 'documents', inactive: 'documents-outline' },
+  profile: { active: 'person', inactive: 'person-outline' },
 };
 
 function ModeNavigation({
@@ -2303,9 +2305,13 @@ function ModeNavigation({
             accessibilityLabel={mode.label}
             accessibilityState={{ selected: active }}
           >
-            <Text style={[styles.modeIcon, active ? { color: colors.coral } : null]}>
-              {modeIcons[mode.id]}
-            </Text>
+            <View style={[styles.modeIconShell, active ? styles.modeIconShellActive : null]}>
+              <Ionicons
+                name={active ? modeIcons[mode.id].active : modeIcons[mode.id].inactive}
+                size={21}
+                color={active ? colors.coral : colors.kelpDeep}
+              />
+            </View>
             <Text
               style={[styles.modeLabel, active ? styles.modeLabelActive : null]}
               numberOfLines={1}
@@ -2447,17 +2453,19 @@ function OverviewView({
       </View>
 
       <View style={[styles.metricGrid, isTablet ? styles.metricGridTablet : null]} accessibilityLabel="Resumen de registros">
-        <MetricCard label="Lotes totales" value={lots.length} isTablet={isTablet} />
-        <MetricCard label="Inspecciones" value={totals.inspections} isTablet={isTablet} />
-        <MetricCard label="Reportes" value={totals.reports} isTablet={isTablet} />
-        <MetricCard label="Fotografías" value={totals.photos} isTablet={isTablet} />
+        <MetricCard icon="cube-outline" label="Lotes totales" value={lots.length} isTablet={isTablet} />
+        <MetricCard icon="clipboard-outline" label="Inspecciones" value={totals.inspections} isTablet={isTablet} />
+        <MetricCard icon="document-text-outline" label="Reportes" value={totals.reports} isTablet={isTablet} />
+        <MetricCard icon="camera-outline" label="Fotografías" value={totals.photos} isTablet={isTablet} />
         <MetricCard
+          icon="warning-outline"
           label="Alertas rojas / lote activo"
           value={activeRedAlerts}
           isTablet={isTablet}
           tone={activeRedAlerts > 0 ? 'red' : 'neutral'}
         />
         <MetricCard
+          icon="cloud-upload-outline"
           label="Cola local"
           value={pendingCount}
           isTablet={isTablet}
@@ -2498,6 +2506,7 @@ function OverviewView({
       <Card code="ATAJOS" title="Continuar operación">
         <View style={[styles.quickActionGrid, isTablet ? styles.quickActionGridTablet : null]}>
           <QuickAction
+            icon="scan-outline"
             code="02"
             title="Inspección"
             description="Captura foto y hallazgos manuales."
@@ -2505,6 +2514,7 @@ function OverviewView({
             disabled={isPending}
           />
           <QuickAction
+            icon="medkit-outline"
             code="03"
             title="Sanidad"
             description="Vincula la aptitud del operario."
@@ -2512,6 +2522,7 @@ function OverviewView({
             disabled={isPending}
           />
           <QuickAction
+            icon="documents-outline"
             code="04"
             title="Expediente"
             description="Revisa evidencia, reportes y anclajes."
@@ -2525,20 +2536,28 @@ function OverviewView({
 }
 
 function MetricCard({
+  icon,
   label,
   value,
   isTablet,
   tone = 'neutral',
 }: {
+  icon: IoniconName;
   label: string;
   value: number;
   isTablet: boolean;
   tone?: StatusTone;
 }) {
   const { colors, styles } = useTheme();
+  const toneColor = statusToneColor(colors, tone);
   return (
     <View style={[styles.metricCard, isTablet ? styles.metricCardTablet : null]}>
-      <View style={[styles.metricMarker, { backgroundColor: statusToneColor(colors, tone) }]} />
+      <View style={styles.metricHeader}>
+        <View style={styles.metricIcon}>
+          <Ionicons name={icon} size={18} color={toneColor} />
+        </View>
+        <View style={[styles.metricMarker, { backgroundColor: toneColor }]} />
+      </View>
       <Text style={styles.metricLabel}>{label}</Text>
       <Text style={styles.metricValue} selectable>{value.toLocaleString('es-EC')}</Text>
     </View>
@@ -2546,19 +2565,21 @@ function MetricCard({
 }
 
 function QuickAction({
+  icon,
   code,
   title,
   description,
   onPress,
   disabled,
 }: {
+  icon: IoniconName;
   code: string;
   title: string;
   description: string;
   onPress: () => void;
   disabled: boolean;
 }) {
-  const { styles } = useTheme();
+  const { colors, styles } = useTheme();
   return (
     <Pressable
       style={({ pressed }) => [
@@ -2572,10 +2593,18 @@ function QuickAction({
       accessibilityLabel={`Abrir ${title}`}
       accessibilityState={{ disabled }}
     >
-      <Text style={styles.quickActionCode}>{code}</Text>
+      <View style={styles.quickActionHeader}>
+        <View style={styles.quickActionIcon}>
+          <Ionicons name={icon} size={20} color={colors.coral} />
+        </View>
+        <Text style={styles.quickActionCode}>{code}</Text>
+      </View>
       <Text style={styles.quickActionTitle}>{title}</Text>
       <Text style={styles.quickActionDescription}>{description}</Text>
-      <Text style={styles.quickActionLink}>Abrir sección</Text>
+      <View style={styles.quickActionLinkRow}>
+        <Text style={styles.quickActionLink}>Abrir sección</Text>
+        <Ionicons name="arrow-forward" size={15} color={colors.coral} />
+      </View>
     </Pressable>
   );
 }
@@ -3028,6 +3057,78 @@ function ActionButton({
         </Text>
       )}
     </ScalePressable>
+  );
+}
+
+function Toast({
+  message,
+  tone,
+  reduceMotion,
+  bottomOffset,
+  onDismiss,
+}: {
+  message: string;
+  tone: ToastTone;
+  reduceMotion: boolean;
+  bottomOffset: number;
+  onDismiss: () => void;
+}) {
+  const { colors, styles } = useTheme();
+  const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
+  const toneColor =
+    tone === 'success' ? colors.trafficGreen : tone === 'error' ? colors.trafficRed : colors.coral;
+  const icon: IoniconName =
+    tone === 'success' ? 'checkmark-circle' : tone === 'error' ? 'alert-circle' : 'information-circle';
+
+  useEffect(() => {
+    if (reduceMotion) {
+      progress.setValue(1);
+      return;
+    }
+    Animated.spring(progress, {
+      toValue: 1,
+      damping: 18,
+      stiffness: 220,
+      mass: 0.8,
+      useNativeDriver: true,
+    }).start();
+  }, [progress, reduceMotion]);
+
+  return (
+    <View pointerEvents="box-none" style={[styles.toastLayer, { bottom: bottomOffset }]}>
+      <Animated.View
+        style={[
+          styles.toast,
+          { borderColor: toneColor },
+          {
+            opacity: progress,
+            transform: [
+              {
+                translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }),
+              },
+            ],
+          },
+        ]}
+        accessibilityLiveRegion={tone === 'error' ? 'assertive' : 'polite'}
+        accessibilityRole={tone === 'error' ? 'alert' : undefined}
+      >
+        <View style={[styles.toastIcon, { borderColor: toneColor }]}>
+          <Ionicons name={icon} size={22} color={toneColor} />
+        </View>
+        <Text style={styles.toastText} numberOfLines={3}>
+          {message}
+        </Text>
+        <Pressable
+          style={({ pressed }) => [styles.toastDismiss, pressed ? styles.pressedOpacity : null]}
+          onPress={onDismiss}
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar notificación"
+          hitSlop={8}
+        >
+          <Ionicons name="close" size={19} color={colors.saltMuted} />
+        </Pressable>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -4292,19 +4393,18 @@ function createStyles(colors: ThemeColors) {
   title: { color: colors.salt, fontSize: 27, lineHeight: 31, fontWeight: '800', letterSpacing: -0.45 },
   subtitle: { color: colors.saltMuted, fontSize: 13, lineHeight: 18 },
   themeToggle: {
-    minWidth: 104,
-    minHeight: 48,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.lineStrong,
     borderRadius: 12,
     backgroundColor: colors.petrol,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
   },
   themeTogglePressed: { backgroundColor: colors.petrolPressed, borderColor: colors.coral },
-  themeToggleText: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '700', textAlign: 'center' },
   queueBadge: {
     minWidth: 26,
     height: 26,
@@ -4317,9 +4417,8 @@ function createStyles(colors: ThemeColors) {
   queueBadgeText: { color: colors.ink, fontSize: 12, lineHeight: 16, fontWeight: '900', textAlign: 'center' },
   syncContent: { gap: 12 },
   syncCount: { color: colors.saltMuted, fontSize: 15, lineHeight: 23 },
-  authLayout: { flexDirection: 'row', alignItems: 'flex-start', gap: 16 },
-  authPrimary: { flex: 1.25, minWidth: 0 },
-  authSecondary: { flex: 0.75, minWidth: 0 },
+  authLayout: { width: '100%', alignItems: 'center', paddingTop: 8 },
+  authPrimary: { width: '100%', maxWidth: 560 },
   stackLayout: { flexDirection: 'column' },
   card: {
     backgroundColor: colors.petrol,
@@ -4344,6 +4443,19 @@ function createStyles(colors: ThemeColors) {
     gap: 4,
   },
   adminNoticeTitle: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.7 },
+  serviceNotice: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: colors.trafficRed,
+    borderRadius: 12,
+    backgroundColor: colors.harbor,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  serviceNoticeText: { flex: 1, color: colors.saltMuted, fontSize: 14, lineHeight: 20, fontWeight: '600' },
   fieldGroup: { gap: 7 },
   fieldLabel: { color: colors.saltMuted, fontSize: 13, lineHeight: 19, fontWeight: '700' },
   workerOptions: { gap: 8 },
@@ -4400,28 +4512,30 @@ function createStyles(colors: ThemeColors) {
   sessionActions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   modeNavigation: {
     flexDirection: 'row',
-    gap: 2,
+    gap: 4,
     backgroundColor: colors.petrol,
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    paddingTop: 4,
-    paddingBottom: 6,
-    paddingHorizontal: 4,
+    paddingTop: 7,
+    paddingBottom: 7,
+    paddingHorizontal: 8,
+    boxShadow: '0 -8px 24px rgba(7, 20, 16, 0.08)',
   },
   modeButton: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: 10,
-    paddingVertical: 4,
-    paddingHorizontal: 4,
+    minHeight: 56,
+    borderRadius: 14,
+    paddingVertical: 5,
+    paddingHorizontal: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 1,
+    gap: 2,
   },
   modeButtonActive: { backgroundColor: colors.petrolRaised },
-  modeIcon: { fontSize: 18, lineHeight: 24, textAlign: 'center', color: colors.kelp },
+  modeIconShell: { width: 32, height: 25, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
+  modeIconShellActive: { backgroundColor: colors.harbor },
   modeLabel: { color: colors.saltMuted, fontSize: 10, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
-  modeLabelActive: { color: colors.salt },
+  modeLabelActive: { color: colors.coral },
   modeStack: { gap: 14 },
   modeHeading: { paddingHorizontal: 2, paddingVertical: 8, gap: 5 },
   modeTitle: { color: colors.salt, fontSize: 27, lineHeight: 33, fontWeight: '800', letterSpacing: -0.4 },
@@ -4466,6 +4580,17 @@ function createStyles(colors: ThemeColors) {
     justifyContent: 'space-between',
   },
   metricCardTablet: { flexBasis: '31%', minWidth: 240 },
+  metricHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  metricIcon: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 11,
+    backgroundColor: colors.harbor,
+  },
   metricMarker: { width: 26, height: 3, borderRadius: 2 },
   metricLabel: { color: colors.kelp, fontSize: 12, lineHeight: 17, fontWeight: '700' },
   metricValue: { color: colors.salt, fontSize: 30, lineHeight: 35, fontWeight: '800', fontVariant: ['tabular-nums'] },
@@ -4488,10 +4613,22 @@ function createStyles(colors: ThemeColors) {
     padding: 15,
     gap: 6,
   },
+  quickActionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  quickActionIcon: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 12,
+    backgroundColor: colors.harbor,
+  },
   quickActionCode: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.6 },
   quickActionTitle: { color: colors.salt, fontSize: 17, lineHeight: 23, fontWeight: '800' },
   quickActionDescription: { flex: 1, color: colors.kelp, fontSize: 14, lineHeight: 20 },
   quickActionLink: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.35 },
+  quickActionLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   workflowRail: {
     flexDirection: 'row',
     gap: 4,
@@ -4745,11 +4882,44 @@ function createStyles(colors: ThemeColors) {
   qrImage: { width: 176, height: 176, backgroundColor: '#FFFFFF' },
   qrCaption: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.45 },
   emptyText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
-  message: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, gap: 3 },
-  messageError: { backgroundColor: colors.petrol, borderColor: colors.coral },
-  messageSuccess: { backgroundColor: colors.petrol, borderColor: colors.kelpDeep },
-  messageCode: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.55 },
-  messageText: { color: colors.salt, fontSize: 14, lineHeight: 20 },
+  toastLayer: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    zIndex: 1000,
+    alignItems: 'center',
+  },
+  toast: {
+    width: '100%',
+    maxWidth: 560,
+    minHeight: 62,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 16,
+    backgroundColor: colors.petrolRaised,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    boxShadow: '0 10px 30px rgba(7, 20, 16, 0.22)',
+  },
+  toastIcon: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    backgroundColor: colors.harbor,
+  },
+  toastText: { flex: 1, color: colors.salt, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  toastDismiss: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+  },
   footer: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 14, gap: 3 },
   footerMark: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.5 },
   footerText: { color: colors.saltMuted, fontSize: 14, lineHeight: 20 },
