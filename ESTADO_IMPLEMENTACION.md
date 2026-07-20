@@ -1,6 +1,6 @@
 # Estado De Implementacion
 
-Actualizado: 19 de julio de 2026.
+Actualizado: 20 de julio de 2026.
 
 ## Alcance Actual
 
@@ -38,21 +38,32 @@ administrador, por lo que antes de esa revision no pueden producir GREEN.
 - Mobile Expo con camara, expediente de lectura y cola SQLite durable, aislada
   por usuario, empresa y origen del API.
 - Worker de mantenimiento desplegado con readiness y limpieza observable.
-- Infraestructura experimental ML conservada, desactivada y fuera del piloto.
+- Cribado WSSV on-device operativo para demo con YOLO11n TFLite, preprocesamiento
+  `512x512`, NMS, procedencia de modelo, edición manual y cola offline.
 - CI en GitHub Actions.
 - Configuracion Railway.
 
 ## Requiere Insumo Externo
 
-### Modelos ML
+### Validacion Futura De Modelos
 
-ML queda aplazado. No se puede declarar deteccion real sin datasets validados.
+La implementación WSSV está completa para presentar y probar el negocio. La app
+ejecuta el modelo en el dispositivo, muestra el resultado y conserva el flujo manual
+cuando el resultado es inconcluso o el runtime no está disponible. Toda predicción
+queda marcada como `MODEL_UNVALIDATED`, por lo que no habilita confianza analítica ni
+reemplaza la confirmación del laboratorio.
 
-- WSSV: fotos anotadas con bounding boxes y diagnostico de referencia.
-- Metabisulfito: fotos con ppm confirmados por laboratorio.
-- Validacion independiente antes de habilitar inferencia automatica.
+Para una futura declaración científica o despliegue comercial quedan pendientes:
 
-La app mantiene entrada manual y marca los modelos como no validados.
+- Dataset WSSV versionado, trazable y separado por individuo, lote y finca.
+- Sensibilidad, especificidad, matriz de confusión y evaluación de cohorte externa.
+- Paridad entre pesos fuente y TFLite, además de pruebas en teléfonos representativos.
+- Pesos fuente, manifiesto de entrenamiento y fingerprint reproducible del dataset.
+- Revisión de la licencia AGPL-3.0 declarada en la metadata del artefacto recibido.
+- Metabisulfito con fotografías y ppm confirmados por laboratorio antes de modelarlo.
+
+La app mantiene entrada manual y el laboratorio sandbox para demostrar el recorrido
+completo sin presentar datos ficticios o predicciones como evidencia acreditada.
 
 ### Reglas Y Laboratorio Productivo
 

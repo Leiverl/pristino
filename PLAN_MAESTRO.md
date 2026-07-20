@@ -4,7 +4,9 @@
 > pueden diferir del código actual. Consultá `AGENTS.md` y el código fuente como
 > fuentes de verdad. El repositorio actual usa Railway + Vercel (no Docker
 > Compose productivo), single-file App.tsx sin expo-router, estado con useState
-> (no zustand), ML desactivado y cola SQLite offline-first.
+> (no zustand), WSSV YOLO11n TFLite habilitado como cribado no validado para demo
+> y cola SQLite offline-first. La validación científica y el modelo de metabisulfito
+> continúan como trabajo futuro.
 
 La plataforma que revisa tu camarón antes de que China lo rechace, y prueba que llegó impecable hasta Tokio.
 

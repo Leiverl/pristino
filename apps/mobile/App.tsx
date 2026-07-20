@@ -39,7 +39,12 @@ import {
   hasExactApiOrigin,
   resolveApiConfiguration,
 } from './src/api-config';
-import { getInferenceAvailability } from './src/ml/inference';
+import {
+  getInferenceAvailability,
+  runWssvInference,
+  type WssvAnalysisState,
+  type WssvInferenceResult,
+} from './src/ml/inference';
 import { createPhotoUploadPart } from './src/photo-upload-part';
 import * as SecureStore from './src/secure-storage';
 
@@ -369,6 +374,8 @@ const defaultInspectionForm = {
   wssvDetected: null as boolean | null,
   wssvConfidence: '',
   wssvLesionCount: '',
+  wssvProvenance: 'MANUAL' as 'MANUAL' | 'MODEL_UNVALIDATED',
+  wssvModelVersion: null as string | null,
 };
 const mobileRefreshPromises = new Map<string, Promise<AuthResponse | null>>();
 const apiRequestTimeoutMs = 30_000;
@@ -461,6 +468,7 @@ function PristinoApp() {
   const [traceError, setTraceError] = useState<string | null>(null);
   const [structuredEvidenceNotice, setStructuredEvidenceNotice] = useState<string | null>(null);
   const [capturedPhotoUri, setCapturedPhotoUri] = useState<string | null>(null);
+  const [wssvAnalysis, setWssvAnalysis] = useState<WssvAnalysisState>({ status: 'idle' });
   const [showCamera, setShowCamera] = useState(false);
   const [lastInspection, setLastInspection] = useState<InspectionResponse | null>(null);
   const [lastReport, setLastReport] = useState<ReportResponse | null>(null);
@@ -727,6 +735,7 @@ function PristinoApp() {
 
   function resetInspectionDraft() {
     setCapturedPhotoUri(null);
+    setWssvAnalysis({ status: 'idle' });
     setShowCamera(false);
     setInspectionForm(defaultInspectionForm);
     inspectionRequestIdRef.current = Crypto.randomUUID();
@@ -849,11 +858,48 @@ function PristinoApp() {
           throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
         }
 
-        const result = await cameraRef.current.takePictureAsync({ quality: 0.6 });
+        const result = await cameraRef.current.takePictureAsync({ quality: 0.72 });
         draftPhotoIdRef.current = null;
         setCapturedPhotoUri(result.uri);
         setShowCamera(false);
-        setSuccess('Foto capturada. Confirma que el lote y la muestra sean legibles.');
+        setWssvAnalysis({ status: 'running' });
+        setInspectionForm((current) => ({
+          ...current,
+          wssvAssessed: null,
+          wssvDetected: null,
+          wssvConfidence: '',
+          wssvLesionCount: '',
+          wssvProvenance: 'MANUAL',
+          wssvModelVersion: null,
+        }));
+
+        try {
+          const analysis = await runWssvInference(result);
+          setWssvAnalysis({ status: 'complete', result: analysis });
+          const detected = analysis.wssvDetected;
+          const confidence = analysis.confidence;
+          if (detected !== null && confidence !== null) {
+            setInspectionForm((current) => ({
+              ...current,
+              wssvAssessed: true,
+              wssvDetected: detected,
+              wssvConfidence: formatInferenceConfidence(confidence),
+              wssvLesionCount: String(analysis.lesionCount ?? 0),
+              wssvProvenance: 'MODEL_UNVALIDATED',
+              wssvModelVersion: analysis.modelVersion,
+            }));
+            setSuccess('Foto capturada y cribado WSSV completado en el dispositivo.');
+          } else {
+            setSuccess(
+              'Foto capturada. El modelo no obtuvo una conclusión; completa la evaluación manual.',
+            );
+          }
+        } catch (analysisError) {
+          setWssvAnalysis({ status: 'error', message: getErrorMessage(analysisError) });
+          setSuccess(
+            'Foto capturada. El cribado automático no estuvo disponible; puedes continuar manualmente.',
+          );
+        }
       } catch (captureError) {
         handleError(captureError);
       }
@@ -943,7 +989,11 @@ function PristinoApp() {
           setInspectionStage('lot');
           setLastReport(null);
           setLastAnchor(null);
-          setSuccess('Inspección manual registrada. El semáforo fue recalculado por el servidor.');
+          setSuccess(
+            inspectionPayload.source === 'MODEL_UNVALIDATED'
+              ? 'Inspección con cribado WSSV registrada. El servidor mantuvo la evidencia como no validada.'
+              : 'Inspección manual registrada. El semáforo fue recalculado por el servidor.',
+          );
           await loadDashboard(token);
           await loadLotTrace(selectedLotId, token);
       } catch (inspectionError) {
@@ -1508,6 +1558,7 @@ function PristinoApp() {
                                 accessibilityRole="image"
                                 accessibilityLabel={`Fotografía capturada para el lote ${selectedLot?.batchCode ?? ''}`}
                               />
+                              <WssvAnalysisPanel analysis={wssvAnalysis} />
                               <View style={styles.confirmationRow}>
                                 <View style={styles.confirmationMark} />
                                 <Text style={styles.confirmationText}>Captura local lista para confirmación</Text>
@@ -1515,6 +1566,7 @@ function PristinoApp() {
                               <ActionButton
                                 label="Confirmar foto y continuar"
                                 onPress={() => setInspectionStage('findings')}
+                                disabled={wssvAnalysis.status === 'running'}
                                 reduceMotion={reduceMotion}
                               />
                             </View>
@@ -1523,9 +1575,17 @@ function PristinoApp() {
                       ) : null}
 
                       {canWrite && inspectionStage === 'findings' ? (
-                        <Card code="03 / MANUAL" title="Registra los hallazgos">
+                        <Card code="03 / EVIDENCIA" title="Registra los hallazgos">
                           <SelectedLotStrip lot={selectedLot} />
-                          <EvidenceNotice inferenceReason={inferenceAvailability.reason} />
+                          <EvidenceNotice
+                            inferenceReason={
+                              inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
+                                ? inferenceAvailability.reason
+                                : undefined
+                            }
+                            provenance={inspectionForm.wssvProvenance}
+                            modelVersion={inspectionForm.wssvModelVersion}
+                          />
                           <DeclarationField
                             label="Medición manual de metabisulfito"
                             description="Declara si hubo una medición; no se asumirá un valor por defecto."
@@ -1591,8 +1651,12 @@ function PristinoApp() {
                             </>
                           ) : null}
                           <DeclarationField
-                            label="Evaluación visual de WSSV"
-                            description="Declara si se realizó la evaluación manual de la muestra."
+                            label="Evaluación WSSV"
+                            description={
+                              inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
+                                ? 'Resultado prellenado por el modelo local. Cualquier cambio pasa a ser una declaración manual.'
+                                : 'Declara si se realizó la evaluación visual de la muestra.'
+                            }
                             value={inspectionForm.wssvAssessed}
                             trueLabel="Evaluado"
                             falseLabel="No evaluado"
@@ -1600,6 +1664,8 @@ function PristinoApp() {
                               setInspectionForm((current) => ({
                                 ...current,
                                 wssvAssessed: value,
+                                wssvProvenance: 'MANUAL',
+                                wssvModelVersion: null,
                                 ...(value
                                   ? {}
                                   : {
@@ -1622,18 +1688,26 @@ function PristinoApp() {
                                   setInspectionForm((current) => ({
                                     ...current,
                                     wssvDetected: value,
+                                    wssvProvenance: 'MANUAL',
+                                    wssvModelVersion: null,
                                   }))
                                 }
                               />
                               <View style={[styles.fieldGrid, isCompact ? styles.stackLayout : null]}>
                                 <View style={styles.flexField}>
                                   <FormField
-                                    label="Confianza declarada (0–1)"
+                                    label={
+                                      inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
+                                        ? 'Confianza del modelo (0–1)'
+                                        : 'Confianza declarada (0–1)'
+                                    }
                                     value={inspectionForm.wssvConfidence}
                                     onChangeText={(value) =>
                                       setInspectionForm((current) => ({
                                         ...current,
                                         wssvConfidence: value,
+                                        wssvProvenance: 'MANUAL',
+                                        wssvModelVersion: null,
                                       }))
                                     }
                                     keyboardType="numeric"
@@ -1641,12 +1715,18 @@ function PristinoApp() {
                                 </View>
                                 <View style={styles.flexField}>
                                   <FormField
-                                    label="Lesiones observadas"
+                                    label={
+                                      inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
+                                        ? 'Detecciones candidatas'
+                                        : 'Lesiones observadas'
+                                    }
                                     value={inspectionForm.wssvLesionCount}
                                     onChangeText={(value) =>
                                       setInspectionForm((current) => ({
                                         ...current,
                                         wssvLesionCount: value,
+                                        wssvProvenance: 'MANUAL',
+                                        wssvModelVersion: null,
                                       }))
                                     }
                                     keyboardType="numeric"
@@ -1668,7 +1748,18 @@ function PristinoApp() {
                           <SelectedLotStrip lot={selectedLot} />
                           <ManifestTable
                             rows={[
-                              ['Fuente', 'MANUAL · NO VERIFICADA'],
+                              [
+                                'Fuente WSSV',
+                                inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
+                                  ? 'MODELO · NO VALIDADO'
+                                  : 'MANUAL · NO VERIFICADA',
+                              ],
+                              ...(inspectionForm.wssvModelVersion
+                                ? ([['Modelo WSSV', inspectionForm.wssvModelVersion]] as Array<[
+                                    string,
+                                    string,
+                                  ]>)
+                                : []),
                               ['Foto', capturedPhotoUri ? 'CAPTURADA' : 'FALTANTE'],
                               [
                                 'Metabisulfito',
@@ -1687,7 +1778,9 @@ function PristinoApp() {
                                     : 'NO MEDIDO',
                               ],
                               [
-                                'WSSV observado',
+                                inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
+                                  ? 'Cribado WSSV'
+                                  : 'WSSV observado',
                                 inspectionForm.wssvAssessed === null
                                   ? 'SIN DECLARAR'
                                   : !inspectionForm.wssvAssessed
@@ -1699,7 +1792,9 @@ function PristinoApp() {
                                         : 'NO',
                               ],
                               [
-                                'Lesiones',
+                                inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
+                                  ? 'Detecciones candidatas'
+                                  : 'Lesiones',
                                 inspectionForm.wssvAssessed === null
                                   ? 'SIN DECLARAR'
                                   : inspectionForm.wssvAssessed
@@ -3029,15 +3124,81 @@ function SelectedLotStrip({ lot }: { lot: Lot | null }) {
   );
 }
 
-function EvidenceNotice({ inferenceReason }: { inferenceReason?: string }) {
+function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
+  const { colors, styles } = useTheme();
+  if (analysis.status === 'idle') return null;
+
+  if (analysis.status === 'running') {
+    return (
+      <View style={styles.mlPanel} accessibilityLiveRegion="polite">
+        <View style={styles.mlPanelHeader}>
+          <ActivityIndicator color={colors.coral} accessibilityLabel="Analizando WSSV" />
+          <View style={styles.mlPanelCopy}>
+            <Text style={styles.mlPanelCode}>YOLO11N / ANÁLISIS LOCAL</Text>
+            <Text style={styles.mlPanelTitle}>Procesando la muestra</Text>
+          </View>
+        </View>
+        <Text style={styles.mlPanelText}>Preparando la imagen y evaluando candidatos WSSV.</Text>
+      </View>
+    );
+  }
+
+  if (analysis.status === 'error') {
+    return (
+      <View style={styles.mlPanel} accessibilityLiveRegion="polite">
+        <Text style={styles.mlPanelCode}>CRIBADO NO DISPONIBLE</Text>
+        <Text style={styles.mlPanelTitle}>Continúa con evaluación manual</Text>
+        <Text style={styles.mlPanelText} selectable>{analysis.message}</Text>
+      </View>
+    );
+  }
+
+  const { result } = analysis;
+  const presentation = getWssvPresentation(result, colors);
+  return (
+    <View style={styles.mlPanel} accessibilityLiveRegion="polite">
+      <View style={styles.mlPanelHeader}>
+        <View style={[styles.mlSignal, { backgroundColor: presentation.color }]} />
+        <View style={styles.mlPanelCopy}>
+          <Text style={styles.mlPanelCode}>YOLO11N / CRIBADO NO VALIDADO</Text>
+          <Text style={styles.mlPanelTitle} selectable>{presentation.title}</Text>
+        </View>
+      </View>
+      <Text style={styles.mlPanelText} selectable>{presentation.description}</Text>
+      <View style={styles.mlStats}>
+        <Text style={styles.mlStat} selectable>
+          Confianza {result.confidence === null ? '—' : formatPercentage(result.confidence)}
+        </Text>
+        <Text style={styles.mlStat} selectable>{result.wssvCandidates} candidatos WSSV</Text>
+        <Text style={styles.mlStat} selectable>{result.durationMs} ms</Text>
+      </View>
+    </View>
+  );
+}
+
+function EvidenceNotice({
+  inferenceReason,
+  provenance = 'MANUAL',
+  modelVersion,
+}: {
+  inferenceReason?: string;
+  provenance?: 'MANUAL' | 'MODEL_UNVALIDATED';
+  modelVersion?: string | null;
+}) {
   const { styles } = useTheme();
+  const isModel = provenance === 'MODEL_UNVALIDATED';
   return (
     <View style={styles.evidenceNotice}>
-      <Text style={styles.evidenceNoticeTitle}>FUENTE / MANUAL NO VERIFICADA</Text>
+      <Text style={styles.evidenceNoticeTitle}>
+        {isModel ? 'FUENTE / MODELO NO VALIDADO' : 'FUENTE / MANUAL NO VERIFICADA'}
+      </Text>
       <Text style={styles.evidenceNoticeText}>
         {inferenceReason ??
           'La inferencia automatizada no se utiliza en este flujo. Registra únicamente observaciones manuales.'}
       </Text>
+      {isModel && modelVersion ? (
+        <Text style={styles.evidenceNoticeVersion} selectable>{modelVersion}</Text>
+      ) : null}
     </View>
   );
 }
@@ -3700,6 +3861,36 @@ function formatBooleanResult(value: boolean | null, trueLabel: string, falseLabe
   return value ? trueLabel : falseLabel;
 }
 
+function getWssvPresentation(result: WssvInferenceResult, colors: ThemeColors) {
+  if (result.verdict === 'WSSV_CANDIDATE') {
+    return {
+      color: colors.trafficRed,
+      title: 'Candidato compatible con WSSV',
+      description: 'El modelo encontró señales visuales candidatas. El resultado no constituye diagnóstico.',
+    };
+  }
+  if (result.verdict === 'HEALTHY_CANDIDATE') {
+    return {
+      color: colors.trafficGreen,
+      title: 'Muestra candidata saludable',
+      description: 'No se superó el umbral WSSV y el modelo identificó evidencia visual saludable.',
+    };
+  }
+  return {
+    color: colors.trafficYellow,
+    title: 'Resultado no concluyente',
+    description: 'La fotografía no alcanzó confianza suficiente. Registra la evaluación manual.',
+  };
+}
+
+function formatInferenceConfidence(confidence: number) {
+  return String(Math.round(confidence * 10_000) / 10_000);
+}
+
+function formatPercentage(value: number) {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
 function formatMetabisulfiteRange(inspection: TraceInspection) {
   if (inspection.metabisulfiteEstimated === null) return 'No medido';
   return `${inspection.metabisulfiteEstimated} ppm (${formatNullableNumber(inspection.metabisulfiteMin)}–${formatNullableNumber(inspection.metabisulfiteMax)} ppm)`;
@@ -3736,7 +3927,12 @@ function buildInspectionPayload(
     throw new Error('Declara explícitamente si hubo medición de metabisulfito y evaluación WSSV.');
   }
 
-  const payload: InspectionPayload = { clientRequestId, source: 'MANUAL' };
+  const usesWssvModel =
+    form.wssvAssessed && form.wssvProvenance === 'MODEL_UNVALIDATED';
+  const payload: InspectionPayload = {
+    clientRequestId,
+    source: usesWssvModel ? 'MODEL_UNVALIDATED' : 'MANUAL',
+  };
   if (form.metabisulfiteMeasured) {
     const inputs = [
       form.metabisulfiteEstimated,
@@ -3779,6 +3975,12 @@ function buildInspectionPayload(
     payload.wssvDetected = form.wssvDetected;
     payload.wssvConfidence = confidence;
     payload.wssvLesionCount = lesionCount;
+    if (usesWssvModel) {
+      if (!form.wssvModelVersion) {
+        throw new Error('El resultado WSSV no identifica la versión del modelo utilizado.');
+      }
+      payload.wssvModelVersion = form.wssvModelVersion;
+    }
   }
 
   return payload;
@@ -4356,9 +4558,36 @@ function createStyles(colors: ThemeColors) {
   cameraWrapper: { gap: 12 },
   cameraFrame: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, position: 'relative', overflow: 'hidden', borderRadius: 14, borderWidth: 1, borderColor: colors.lineStrong },
   camera: { flex: 1 },
-  cameraGuide: { position: 'absolute', top: 24, right: 24, bottom: 24, left: 24, borderWidth: 1, borderColor: colors.saltMuted },
+  cameraGuide: { position: 'absolute', top: '5%', left: '16%', width: '68%', aspectRatio: 1, borderWidth: 1, borderColor: colors.saltMuted },
   photoProof: { gap: 12 },
   previewImage: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: colors.harborDeep, resizeMode: 'cover' },
+  mlPanel: {
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 14,
+    backgroundColor: colors.petrolRaised,
+    padding: 14,
+    gap: 8,
+  },
+  mlPanelHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  mlPanelCopy: { flex: 1, minWidth: 0, gap: 2 },
+  mlPanelCode: { color: colors.coral, fontSize: 10, lineHeight: 14, fontWeight: '800', letterSpacing: 0.55 },
+  mlPanelTitle: { color: colors.salt, fontSize: 16, lineHeight: 21, fontWeight: '800' },
+  mlPanelText: { color: colors.saltMuted, fontSize: 13, lineHeight: 19 },
+  mlSignal: { width: 10, height: 10, borderRadius: 5 },
+  mlStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  mlStat: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 12,
+    color: colors.kelp,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontVariant: ['tabular-nums'],
+  },
   confirmationRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   confirmationMark: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.kelp },
   confirmationText: { flex: 1, color: colors.saltMuted, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.4 },
@@ -4408,6 +4637,7 @@ function createStyles(colors: ThemeColors) {
   },
   evidenceNoticeTitle: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.5 },
   evidenceNoticeText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
+  evidenceNoticeVersion: { color: colors.saltMuted, fontSize: 11, lineHeight: 16, fontWeight: '700' },
   readOnlyNotice: { backgroundColor: colors.petrol, borderWidth: 1, borderColor: colors.kelpDeep, borderRadius: 14, padding: 16, gap: 6 },
   readOnlyCode: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.6 },
   readOnlyTitle: { color: colors.salt, fontSize: 18, lineHeight: 24, fontWeight: '700' },

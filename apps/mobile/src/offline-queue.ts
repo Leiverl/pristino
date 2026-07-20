@@ -1,17 +1,18 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 
-export const offlineQueueSchemaVersion = 2;
+export const offlineQueueSchemaVersion = 3;
 
 export type InspectionPayload = {
   clientRequestId: string;
-  source: 'MANUAL';
+  source: 'MANUAL' | 'MODEL_UNVALIDATED';
   metabisulfiteEstimated?: number;
   metabisulfiteMin?: number;
   metabisulfiteMax?: number;
   wssvDetected?: boolean;
   wssvConfidence?: number;
   wssvLesionCount?: number;
+  wssvModelVersion?: string;
 };
 
 export type QueueScope = {
@@ -198,7 +199,7 @@ export function parseInspectionPayload(payloadJson: string): InspectionPayload {
     typeof payload !== 'object' ||
     typeof payload.clientRequestId !== 'string' ||
     payload.clientRequestId.length === 0 ||
-    payload.source !== 'MANUAL'
+    (payload.source !== 'MANUAL' && payload.source !== 'MODEL_UNVALIDATED')
   ) {
     throw new Error('El elemento en cola tiene un payload incompatible.');
   }
@@ -218,6 +219,17 @@ export function parseInspectionPayload(payloadJson: string): InspectionPayload {
     (payload.wssvDetected !== undefined && typeof payload.wssvDetected !== 'boolean')
   ) {
     throw new Error('El elemento en cola contiene hallazgos inválidos.');
+  }
+
+  if (
+    payload.source === 'MODEL_UNVALIDATED' &&
+    (typeof payload.wssvModelVersion !== 'string' || payload.wssvModelVersion.length === 0)
+  ) {
+    throw new Error('El elemento en cola no identifica la versión del modelo WSSV.');
+  }
+
+  if (payload.source === 'MANUAL' && payload.wssvModelVersion !== undefined) {
+    throw new Error('El elemento manual en cola no puede declarar una versión de modelo.');
   }
 
   return payload as InspectionPayload;

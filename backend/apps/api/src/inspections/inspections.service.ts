@@ -434,11 +434,20 @@ export class InspectionsService {
       dto.metabisulfiteMin !== undefined ||
       dto.metabisulfiteMax !== undefined;
 
-    if (hasWssvResult && !dto.wssvModelVersion) {
-      throw new BadRequestException('WSSV model version is required.');
+    if (dto.wssvModelVersion && !hasWssvResult) {
+      throw new BadRequestException(
+        'WSSV model version requires a WSSV result.',
+      );
     }
-    if (hasMetabisulfiteResult && !dto.metabisulfiteModelVersion) {
-      throw new BadRequestException('Metabisulfite model version is required.');
+    if (dto.metabisulfiteModelVersion && !hasMetabisulfiteResult) {
+      throw new BadRequestException(
+        'Metabisulfite model version requires a metabisulfite result.',
+      );
+    }
+    if (!dto.wssvModelVersion && !dto.metabisulfiteModelVersion) {
+      throw new BadRequestException(
+        'At least one model version is required for model provenance.',
+      );
     }
   }
 

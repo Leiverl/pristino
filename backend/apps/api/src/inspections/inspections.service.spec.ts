@@ -50,6 +50,50 @@ describe('InspectionsService provenance', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('accepts WSSV model screening together with a manual metabisulfite result', () => {
+    const provenanceValidator = service as unknown as {
+      validateSource(dto: {
+        source: ResultSource;
+        wssvDetected: boolean;
+        wssvConfidence: number;
+        wssvLesionCount: number;
+        wssvModelVersion: string;
+        metabisulfiteEstimated: number;
+        metabisulfiteMin: number;
+        metabisulfiteMax: number;
+      }): void;
+    };
+
+    expect(() =>
+      provenanceValidator.validateSource({
+        source: ResultSource.MODEL_UNVALIDATED,
+        wssvDetected: false,
+        wssvConfidence: 0.91,
+        wssvLesionCount: 0,
+        wssvModelVersion: 'wssv-yolo11n-512-fp32-2026-07-20',
+        metabisulfiteEstimated: 42,
+        metabisulfiteMin: 40,
+        metabisulfiteMax: 44,
+      }),
+    ).not.toThrow();
+  });
+
+  it('rejects unvalidated model provenance without an identified model', async () => {
+    await expect(
+      service.create(
+        {
+          lotId: 'lot-1',
+          photoId: 'photo-1',
+          source: ResultSource.MODEL_UNVALIDATED,
+          wssvDetected: true,
+          wssvConfidence: 0.8,
+          wssvLesionCount: 1,
+        },
+        user,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('recalculates semaphore state for an exact idempotent retry', async () => {
     const existing = existingInspection();
     const recalculateForInspection = jest

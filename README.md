@@ -11,7 +11,7 @@ Control preexportación y trazabilidad sanitaria para lotes de camarón. Inspecc
 | `backend/apps/api` | NestJS | API REST, JWT, webhooks, Storage, anclajes | Railway |
 | `backend/apps/worker` | NestJS | Mantenimiento programado (sesiones vencidas) | Railway |
 | `backend/libs/prisma` | Prisma | Esquema PostgreSQL compartido | — |
-| `ml/` | Python / YOLO / TensorFlow | WSSV y metabisulfito (experimental, desactivado) | — |
+| `ml/` | Python / YOLO / TensorFlow Lite | WSSV on-device operativo para demo; validación futura | APK |
 
 ## URLs productivas
 
@@ -60,20 +60,29 @@ npx eas build --profile preview --platform android
 ```
 
 Perfil `preview`: APK interno, `EXPO_PUBLIC_API_URL=https://pristino-production.up.railway.app`, autoIncrement.
+La inferencia WSSV usa un módulo nativo y debe probarse en el APK, no en Expo Go.
 
 ## Arquitectura
 
 - **Auth**: JWT + refresh token. Guard global; rutas públicas marcadas con `@Public()`.
 - **Multiempresa**: Aislamiento por `companyId` en servicios (no RLS). Rol `ADMIN` cruza empresas.
 - **Offline**: SQLite local con cola de reintentos. Fotos persistentes en `expo-file-system`.
+- **WSSV on-device**: YOLO11n TFLite analiza la captura localmente, aplica NMS y registra versión, confianza y procedencia `MODEL_UNVALIDATED`.
 - **Reportes inmutables**: Snapshot del lote al generar. Hash SHA-256 del snapshot + PDF. QR vincula `sha256(snapshot + ":" + pdf)`.
 - **Anclajes**: PoESig (firma off-chain) o Polygon (on-chain). Relación hash contenida conservada.
 - **Laboratorio**: Webhook firmado con HMAC. Solo `SIGNED_WEBHOOK` reemplaza cribado manual como evidencia.
 - **Semáforo**: Conservador. RED ante cualquier indicio adverso. GREEN solo con evidencia confiable y reglas vigentes.
 
-## Limitación científica
+## Alcance De Demostración Y Validación Futura
 
-El cribado visual de metabisulfito no sustituye análisis químico. ML queda aplazado y desactivado en mobile; los scripts incluidos son experimentales y requieren datasets etiquetados y validación independiente antes de habilitar inferencia.
+El flujo WSSV está completo y habilitado para demostraciones operativas: captura,
+inferencia local, resultado, edición manual, cola offline, sincronización y trazabilidad
+de la versión del modelo. Se registra como cribado no validado y no como diagnóstico.
+
+Para una futura operación científica o comercial quedan pendientes la revisión del
+dataset y sus particiones, métricas de sensibilidad/especificidad, cohorte externa,
+paridad en teléfonos reales y revisión de la licencia declarada por el artefacto.
+El cribado visual de metabisulfito tampoco sustituye un análisis químico.
 
 ## Documentos relacionados
 

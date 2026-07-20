@@ -115,3 +115,25 @@ Solo publicar un modelo si cumple las metricas documentadas y conserva:
 - hash SHA-256 de los pesos y manifiesto `training-run.json`
 
 Copiar los artefactos aprobados a `apps/mobile/assets/models/` y actualizar `model-manifest.json`.
+
+## Artefacto integrado para demostracion
+
+La app movil incluye `wssv-yolo11n-512-fp32.tflite` como cribado local no validado.
+El artefacto recibido declara YOLO11n, entrada FLOAT32 NCHW `1x3x512x512`, salida
+`1x7x5376` y clases `BG`, `Healthy` y `WSSV`. Su SHA-256 es
+`776e8b0f11be253d3b0491b0caf510f6ef603faee0cb785441bd2e0728d30f66`.
+
+Este artefacto no reemplaza el flujo reproducible anterior ni acredita rendimiento
+diagnostico. Faltan pesos fuente, manifiesto de entrenamiento, fingerprint del dataset,
+metricas, evaluacion externa y paridad documentada. La metadata embebida declara licencia
+AGPL-3.0; debe revisarse su compatibilidad antes de una distribucion comercial.
+
+### Estado funcional actual
+
+Para la presentacion del negocio estan implementados la carga del modelo dentro del
+APK, preparacion de imagen, inferencia local, posprocesamiento YOLO11 con NMS,
+clasificacion `Healthy`/`WSSV`, resultado inconcluso, fallback manual, persistencia
+offline y envio al API con version y procedencia `MODEL_UNVALIDATED`.
+
+Las validaciones cientificas, de dataset, rendimiento externo y licencia descritas
+arriba son actividades futuras y no bloquean el uso demostrativo del flujo completo.
