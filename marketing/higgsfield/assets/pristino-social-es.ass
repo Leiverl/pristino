@@ -1,0 +1,18 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Segoe UI,56,&H00FFFFFF,&H00FFFFFF,&HCC071410,&H90071410,0,0,0,0,100,100,0,0,3,1,0,8,80,80,150,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:03.50,Default,,0,0,0,,Del campo al reporte,\Nsin perder la historia.
+Dialogue: 0,0:00:03.50,0:00:07.00,Default,,0,0,0,,Captura y trazabilidad\Ndesde el origen.
+Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,Cribado WSSV y\Nsemáforo conservador.
+Dialogue: 0,0:00:11.00,0:00:15.00,Default,,0,0,0,,Laboratorio ficticio y\Nreporte verificable.
+Dialogue: 0,0:00:15.00,0:00:18.00,Default,,0,0,0,,Demo comercial. No sustituye\Ndiagnóstico ni certificación.

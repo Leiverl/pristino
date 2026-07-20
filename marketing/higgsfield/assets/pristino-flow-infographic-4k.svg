@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071410"/>
+      <stop offset="0.56" stop-color="#0B2E27"/>
+      <stop offset="1" stop-color="#085548"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="70%" cy="10%" r="70%">
+      <stop offset="0" stop-color="#55C9B1" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#55C9B1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#55C9B1"/>
+      <stop offset=".75" stop-color="#75D39A"/>
+      <stop offset="1" stop-color="#F0C66A"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feDropShadow dx="0" dy="30" stdDeviation="35" flood-color="#020A07" flood-opacity=".45"/>
+    </filter>
+    <pattern id="grid" width="96" height="96" patternUnits="userSpaceOnUse">
+      <path d="M96 0H0V96" fill="none" stroke="#DDE9E5" stroke-opacity=".035" stroke-width="2"/>
+    </pattern>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#bg)"/>
+  <rect width="3840" height="2160" fill="url(#glow)"/>
+  <rect width="3840" height="2160" fill="url(#grid)"/>
+  <circle cx="3540" cy="-120" r="760" fill="none" stroke="#55C9B1" stroke-opacity=".08" stroke-width="120"/>
+  <circle cx="250" cy="2090" r="520" fill="#3DB49D" opacity=".05"/>
+
+  <g transform="translate(190 150)">
+    <rect width="112" height="112" rx="30" fill="#55C9B1"/>
+    <text x="56" y="75" text-anchor="middle" fill="#071410" font-family="Bahnschrift, sans-serif" font-size="48" font-weight="700">PR</text>
+    <text x="148" y="55" fill="#FFFFFF" font-family="Georgia, serif" font-size="54" font-weight="700">Pristino</text>
+    <text x="150" y="98" fill="#A3B7AE" font-family="Bahnschrift, sans-serif" font-size="26" letter-spacing="3">TRAZABILIDAD SANITARIA</text>
+  </g>
+
+  <g transform="translate(190 350)">
+    <text fill="#FFFFFF" font-family="Georgia, serif" font-size="122" font-weight="700">
+      <tspan x="0" y="0">De la inspección a la</tspan>
+      <tspan x="0" y="135" fill="#75D39A">confianza exportable.</tspan>
+    </text>
+    <text x="0" y="220" fill="#C0CEC8" font-family="Bahnschrift, sans-serif" font-size="40" font-weight="300">
+      Un expediente digital conecta campo, cribado, laboratorio y reporte verificable.
+    </text>
+  </g>
+
+  <path d="M455 1030H3385" stroke="url(#line)" stroke-width="8" stroke-linecap="round" opacity=".9"/>
+
+  <g filter="url(#shadow)" font-family="Bahnschrift, sans-serif">
+    <g transform="translate(190 760)">
+      <rect width="520" height="800" rx="52" fill="#F4F7F6"/>
+      <rect x="34" y="34" width="102" height="44" rx="22" fill="#DDE9E5"/>
+      <text x="85" y="65" text-anchor="middle" fill="#0B6B5D" font-size="24" font-weight="700">01</text>
+      <circle cx="260" cy="270" r="120" fill="#E8F2EF"/>
+      <path d="M190 290h140v68H190zM208 220h104v70H208zM236 190h48v30h-48" fill="none" stroke="#0B6B5D" stroke-width="18" stroke-linejoin="round"/>
+      <text x="52" y="470" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">Lote</text>
+      <text x="52" y="532" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">identificado</text>
+      <text x="52" y="617" fill="#547568" font-size="29">Origen, productor y</text>
+      <text x="52" y="658" fill="#547568" font-size="29">cadena de custodia.</text>
+      <rect x="52" y="713" width="80" height="8" rx="4" fill="#3DB49D"/>
+    </g>
+
+    <g transform="translate(778 760)">
+      <rect width="520" height="800" rx="52" fill="#F4F7F6"/>
+      <rect x="34" y="34" width="102" height="44" rx="22" fill="#DDE9E5"/>
+      <text x="85" y="65" text-anchor="middle" fill="#0B6B5D" font-size="24" font-weight="700">02</text>
+      <circle cx="260" cy="270" r="120" fill="#E8F2EF"/>
+      <rect x="174" y="210" width="172" height="122" rx="22" fill="none" stroke="#0B6B5D" stroke-width="18"/>
+      <circle cx="260" cy="271" r="35" fill="none" stroke="#0B6B5D" stroke-width="16"/>
+      <path d="M215 210l18-28h54l18 28" fill="none" stroke="#0B6B5D" stroke-width="18" stroke-linejoin="round"/>
+      <text x="52" y="470" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">Captura</text>
+      <text x="52" y="532" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">en campo</text>
+      <text x="52" y="617" fill="#547568" font-size="29">Fotografía, ubicación</text>
+      <text x="52" y="658" fill="#547568" font-size="29">y registro operativo.</text>
+      <rect x="52" y="713" width="80" height="8" rx="4" fill="#3DB49D"/>
+    </g>
+
+    <g transform="translate(1366 760)">
+      <rect width="520" height="800" rx="52" fill="#F4F7F6"/>
+      <rect x="34" y="34" width="102" height="44" rx="22" fill="#DDE9E5"/>
+      <text x="85" y="65" text-anchor="middle" fill="#0B6B5D" font-size="24" font-weight="700">03</text>
+      <circle cx="260" cy="270" r="120" fill="#E8F2EF"/>
+      <path d="M198 206h124v124H198zM178 240h20m124 0h20M178 294h20m124 0h20M226 186v20m0 124v20M294 186v20m0 124v20" fill="none" stroke="#0B6B5D" stroke-width="15" stroke-linecap="round"/>
+      <path d="M227 270l24 24 48-55" fill="none" stroke="#277A4C" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="52" y="470" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">Cribado</text>
+      <text x="52" y="532" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">asistido</text>
+      <text x="52" y="617" fill="#547568" font-size="29">Modelo WSSV para</text>
+      <text x="52" y="658" fill="#547568" font-size="29">apoyo demostrativo.</text>
+      <rect x="52" y="713" width="80" height="8" rx="4" fill="#F0C66A"/>
+    </g>
+
+    <g transform="translate(1954 760)">
+      <rect width="520" height="800" rx="52" fill="#F4F7F6"/>
+      <rect x="34" y="34" width="102" height="44" rx="22" fill="#DDE9E5"/>
+      <text x="85" y="65" text-anchor="middle" fill="#0B6B5D" font-size="24" font-weight="700">04</text>
+      <circle cx="260" cy="270" r="120" fill="#E8F2EF"/>
+      <circle cx="210" cy="270" r="34" fill="#75D39A"/>
+      <circle cx="260" cy="270" r="34" fill="#F0C66A"/>
+      <circle cx="310" cy="270" r="34" fill="#FF8B82"/>
+      <rect x="167" y="212" width="186" height="116" rx="58" fill="none" stroke="#0B6B5D" stroke-width="14"/>
+      <text x="52" y="470" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">Semáforo</text>
+      <text x="52" y="532" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">conservador</text>
+      <text x="52" y="617" fill="#547568" font-size="29">El verde exige evidencia</text>
+      <text x="52" y="658" fill="#547568" font-size="29">confiable y vigente.</text>
+      <rect x="52" y="713" width="80" height="8" rx="4" fill="#75D39A"/>
+    </g>
+
+    <g transform="translate(2542 760)">
+      <rect width="520" height="800" rx="52" fill="#F4F7F6"/>
+      <rect x="34" y="34" width="102" height="44" rx="22" fill="#DDE9E5"/>
+      <text x="85" y="65" text-anchor="middle" fill="#0B6B5D" font-size="24" font-weight="700">05</text>
+      <circle cx="260" cy="270" r="120" fill="#E8F2EF"/>
+      <path d="M232 184h56M245 184v66l-57 94h144l-57-94v-66" fill="none" stroke="#0B6B5D" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M215 309h90" stroke="#3DB49D" stroke-width="17" stroke-linecap="round"/>
+      <text x="52" y="470" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">Laboratorio</text>
+      <text x="52" y="532" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">integrado</text>
+      <text x="52" y="617" fill="#547568" font-size="29">Flujo ficticio, similar</text>
+      <text x="52" y="658" fill="#547568" font-size="29">a una operación real.</text>
+      <rect x="52" y="713" width="80" height="8" rx="4" fill="#3DB49D"/>
+    </g>
+
+    <g transform="translate(3130 760)">
+      <rect width="520" height="800" rx="52" fill="#F4F7F6"/>
+      <rect x="34" y="34" width="102" height="44" rx="22" fill="#DDE9E5"/>
+      <text x="85" y="65" text-anchor="middle" fill="#0B6B5D" font-size="24" font-weight="700">06</text>
+      <circle cx="260" cy="270" r="120" fill="#E8F2EF"/>
+      <path d="M192 183h103l45 45v134H192zM295 183v45h45" fill="none" stroke="#0B6B5D" stroke-width="16" stroke-linejoin="round"/>
+      <path d="M222 270h88M222 307h48" stroke="#0B6B5D" stroke-width="14" stroke-linecap="round"/>
+      <path d="M296 323h50v50h-50zM306 333h10v10h-10m20 0h10v20h-10m-20-10h10v10h-10" fill="#277A4C"/>
+      <text x="52" y="470" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">Reporte</text>
+      <text x="52" y="532" fill="#0B1A16" font-family="Georgia, serif" font-size="53" font-weight="700">verificable</text>
+      <text x="52" y="617" fill="#547568" font-size="29">Snapshot, hash, PDF</text>
+      <text x="52" y="658" fill="#547568" font-size="29">y consulta pública.</text>
+      <rect x="52" y="713" width="80" height="8" rx="4" fill="#3DB49D"/>
+    </g>
+  </g>
+
+  <g transform="translate(190 1735)">
+    <rect width="3460" height="250" rx="48" fill="#06100D" fill-opacity=".62" stroke="#55C9B1" stroke-opacity=".28" stroke-width="3"/>
+    <circle cx="112" cy="125" r="53" fill="#F0C66A" fill-opacity=".16"/>
+    <path d="M112 88v48m0 30v2" stroke="#F0C66A" stroke-width="14" stroke-linecap="round"/>
+    <text x="205" y="104" fill="#FFFFFF" font-family="Bahnschrift, sans-serif" font-size="34" font-weight="700">DEMOSTRACIÓN COMERCIAL</text>
+    <text x="205" y="157" fill="#B5C7BF" font-family="Bahnschrift, sans-serif" font-size="31">
+      El cribado visual no sustituye confirmación diagnóstica, certificación de laboratorio ni aprobación regulatoria.
+    </text>
+    <text x="3360" y="142" text-anchor="end" fill="#75D39A" font-family="Georgia, serif" font-size="42" font-style="italic">Trazar. Verificar. Confiar.</text>
+  </g>
+</svg>

@@ -1,0 +1,19 @@
+1
+00:00:00,000 --> 00:00:03,500
+Del campo al reporte, sin perder la historia.
+
+2
+00:00:03,500 --> 00:00:07,000
+Captura y trazabilidad desde el origen.
+
+3
+00:00:07,000 --> 00:00:11,000
+Cribado WSSV y semáforo conservador.
+
+4
+00:00:11,000 --> 00:00:15,000
+Laboratorio ficticio y reporte verificable.
+
+5
+00:00:15,000 --> 00:00:18,000
+Demo comercial. No sustituye diagnóstico ni certificación.
