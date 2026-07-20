@@ -1,3 +1,4 @@
+import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { decode } from 'jpeg-js';
@@ -58,17 +59,37 @@ export async function runWssvInference(photo: CapturedPhoto): Promise<WssvInfere
 
 async function loadModel() {
   if (!modelPromise) {
-    modelPromise = import('react-native-fast-tflite')
-      .then(({ loadTensorflowModel }) => loadTensorflowModel(modelAsset, []))
-      .catch((error: unknown) => {
-        modelPromise = null;
-        const detail = error instanceof Error ? ` ${error.message}` : '';
-        throw new Error(
-          `El runtime WSSV requiere el APK de Pristino compilado con soporte TFLite; Expo Go no incluye este módulo.${detail}`,
-        );
-      });
+    modelPromise = initializeModel().catch((error: unknown) => {
+      modelPromise = null;
+      throw error;
+    });
   }
   return modelPromise;
+}
+
+async function initializeModel(): Promise<TfliteModel> {
+  let loadTensorflowModel: typeof import('react-native-fast-tflite').loadTensorflowModel;
+  try {
+    ({ loadTensorflowModel } = await import('react-native-fast-tflite'));
+  } catch (error) {
+    const detail = error instanceof Error ? ` ${error.message}` : '';
+    throw new Error(
+      `El runtime WSSV requiere el APK de Pristino compilado con soporte TFLite; Expo Go no incluye este módulo.${detail}`,
+    );
+  }
+
+  const asset = Asset.fromModule(modelAsset);
+  await asset.downloadAsync();
+  if (!asset.localUri?.startsWith('file://')) {
+    throw new Error('No se pudo preparar el modelo WSSV incluido en la aplicación para su lectura local.');
+  }
+
+  try {
+    return await loadTensorflowModel({ url: asset.localUri }, []);
+  } catch (error) {
+    const detail = error instanceof Error ? ` ${error.message}` : '';
+    throw new Error(`No se pudo abrir el modelo WSSV local.${detail}`);
+  }
 }
 
 function assertModelContract(model: TfliteModel) {
