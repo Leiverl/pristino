@@ -79,6 +79,10 @@ Desplegado en Railway vía `/railway.json`. El predeploy ejecuta migraciones aut
 
 Swagger desactivado por defecto en producción (variable `SWAGGER_ENABLED=false`).
 
+`PUBLIC_REPORT_BASE_URL` acepta una sola URL y debe quedar exactamente como
+`https://pristino-dashboard.vercel.app/public/report`. Solo `CORS_ORIGINS`
+acepta varias URLs separadas por comas.
+
 ### Cloudinary en Railway
 
 La carga se firma en el API con el SDK de Cloudinary; no usa ni necesita un

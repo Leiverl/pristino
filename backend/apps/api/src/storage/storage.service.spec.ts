@@ -26,6 +26,13 @@ jest.mock('cloudinary', () => ({
       .mockReturnValue(
         'https://res.cloudinary.com/test/image/authenticated/s--sig--/v1/test',
       ),
+    utils: {
+      private_download_url: jest
+        .fn()
+        .mockReturnValue(
+          'https://api.cloudinary.com/v1_1/test/image/download?signed=true',
+        ),
+    },
   },
 }));
 
@@ -140,13 +147,21 @@ describe('StorageService', () => {
   it('creates a signed Cloudinary URL with default expiry', async () => {
     const result = await service.createSignedUrl('lots/lot-1/photo.jpg');
 
-    expect(result).toContain('res.cloudinary.com');
+    expect(result).toContain('api.cloudinary.com');
+    expect(cloudinary.utils.private_download_url).toHaveBeenCalledWith(
+      'lots/lot-1/photo',
+      'jpg',
+      expect.objectContaining({
+        resource_type: 'image',
+        type: 'authenticated',
+      }),
+    );
   });
 
   it('creates a signed Cloudinary URL with custom expiry', async () => {
     const result = await service.createSignedUrl('lots/lot-1/photo.jpg', 120);
 
-    expect(result).toContain('res.cloudinary.com');
+    expect(result).toContain('api.cloudinary.com');
   });
 
   it('rejects invalid expiry', async () => {

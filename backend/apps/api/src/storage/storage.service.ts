@@ -88,12 +88,12 @@ export class StorageService {
     if (cloudinaryConfig) {
       this.initCloudinary(cloudinaryConfig);
       const publicId = this.keyToPublicId(key);
+      const format = this.keyToFormat(key);
       const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
-      return cloudinary.url(publicId, {
+      return cloudinary.utils.private_download_url(publicId, format, {
+        resource_type: 'image',
         type: 'authenticated',
-        sign_url: true,
         expires_at: expiresAt,
-        secure: true,
       });
     }
 
@@ -272,6 +272,14 @@ export class StorageService {
 
   private keyToPublicId(key: string): string {
     return key.replace(/\.[^/.]+$/, '');
+  }
+
+  private keyToFormat(key: string): string {
+    const extension = key.match(/\.([A-Za-z0-9]+)$/)?.[1];
+    if (!extension) {
+      throw new BadRequestException('Storage object format is missing.');
+    }
+    return extension.toLowerCase();
   }
 
   private getSupabaseConfig() {

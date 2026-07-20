@@ -165,6 +165,7 @@ type ReportDetail = {
   qrData: string;
   qrImageUrl: string | null;
   reportUrl: string | null;
+  publicReportUrl: string | null;
   blockchainAnchor: TraceAnchor | null;
   blockchainVerification: boolean;
   legacyUnverifiable: boolean;
@@ -1131,8 +1132,10 @@ function PristinoApp() {
     runAction(async () => {
       setReportAction({ id: reportId, kind: 'public' });
       try {
+        if (!token) throw new Error('Debes iniciar sesion.');
+        const detail = await request<ReportDetail>(`/reports/${reportId}`, token);
         await openExternalUrl(
-          publicReportUrlFromQrData(qrData),
+          detail.publicReportUrl ?? publicReportUrlFromQrData(qrData),
           'El reporte no contiene un enlace público HTTPS válido.',
         );
       } catch (openError) {
@@ -3634,8 +3637,22 @@ function formatLabel(value: string) {
 
 function publicReportUrlFromQrData(qrData: string) {
   try {
-    const payload = JSON.parse(qrData) as { url?: unknown };
-    return typeof payload.url === 'string' ? safeExternalUrl(payload.url) : null;
+    const payload = JSON.parse(qrData) as { url?: unknown; hash?: unknown };
+    if (typeof payload.url === 'string') {
+      const candidates = payload.url
+        .split(',')
+        .map((value) => safeExternalUrl(value.trim()))
+        .filter((value): value is string => value !== null);
+      const productionUrl = candidates.find((value) => {
+        const parsed = new URL(value);
+        return parsed.protocol === 'https:' && parsed.hostname !== 'localhost';
+      });
+      if (productionUrl) return productionUrl;
+      if (candidates[0]) return candidates[0];
+    }
+    return typeof payload.hash === 'string' && /^[a-f0-9]{64}$/i.test(payload.hash)
+      ? `https://pristino-dashboard.vercel.app/public/report/${payload.hash}`
+      : null;
   } catch {
     return null;
   }

@@ -182,6 +182,7 @@ type LabSimulationInput = {
 
 type ReportDetails = {
   reportUrl: string | null;
+  publicReportUrl: string | null;
 };
 
 type AuthResponse = {
@@ -668,7 +669,10 @@ export function DashboardShell() {
         ...current,
         [reportId]: {
           reportUrl,
-          publicReportUrl: current[reportId]?.publicReportUrl ?? null,
+          publicReportUrl:
+            safeExternalUrl(report.publicReportUrl) ??
+            current[reportId]?.publicReportUrl ??
+            null,
         },
       }));
       if (popup) {
@@ -2041,8 +2045,22 @@ function withLaboratoryEvidence(trace: LotTrace, inspections: Inspection[]): Lot
 
 function publicReportUrlFromQrData(qrData: string) {
   try {
-    const payload = JSON.parse(qrData) as { url?: unknown };
-    return typeof payload.url === 'string' ? safeExternalUrl(payload.url) : null;
+    const payload = JSON.parse(qrData) as { url?: unknown; hash?: unknown };
+    if (typeof payload.url === 'string') {
+      const candidates = payload.url
+        .split(',')
+        .map((value) => safeExternalUrl(value.trim()))
+        .filter((value): value is string => value !== null);
+      const productionUrl = candidates.find((value) => {
+        const parsed = new URL(value);
+        return parsed.protocol === 'https:' && parsed.hostname !== 'localhost';
+      });
+      if (productionUrl) return productionUrl;
+      if (candidates[0]) return candidates[0];
+    }
+    return typeof payload.hash === 'string' && /^[a-f0-9]{64}$/i.test(payload.hash)
+      ? `/public/report/${payload.hash}`
+      : null;
   } catch {
     return null;
   }

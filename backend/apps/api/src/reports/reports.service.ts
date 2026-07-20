@@ -9,6 +9,7 @@ import { LabResultSource, LaboratoryEnvironment, Role } from '@prisma/client';
 import { createHash, randomUUID, verify as verifySignature } from 'crypto';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
+import { resolvePublicReportBaseUrl } from '../common/config/public-report-url';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { SemaphoreService } from '../semaphore/semaphore.service';
@@ -304,12 +305,10 @@ export class ReportsService {
     };
 
     const hash = sha256(JSON.stringify(snapshot));
-    const publicReportBaseUrl = (
-      this.configService.get<string>('PUBLIC_REPORT_BASE_URL') ??
-      (process.env.NODE_ENV === 'production'
-        ? 'https://pristino-dashboard.vercel.app/public/report'
-        : 'http://localhost:3000/public/report')
-    ).replace(/\/+$/, '');
+    const publicReportBaseUrl = resolvePublicReportBaseUrl(
+      this.configService.get<string>('PUBLIC_REPORT_BASE_URL'),
+      process.env.NODE_ENV,
+    );
     const publicReportUrl = `${publicReportBaseUrl}/${hash}`;
     const qrData = JSON.stringify({
       v: 2,
@@ -386,6 +385,10 @@ export class ReportsService {
       snapshot: report.snapshot,
       qrData: report.qrData,
       qrImageUrl: report.qrImageUrl,
+      publicReportUrl: `${resolvePublicReportBaseUrl(
+        this.configService.get<string>('PUBLIC_REPORT_BASE_URL'),
+        process.env.NODE_ENV,
+      )}/${report.hash}`,
       reportUrl:
         report.snapshot && report.reportUrl
           ? await this.storage.createSignedUrl(report.reportUrl)

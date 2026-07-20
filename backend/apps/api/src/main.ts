@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { resolvePublicReportBaseUrl } from './common/config/public-report-url';
 
 async function bootstrap() {
   validateProductionEnvironment();
@@ -78,6 +79,11 @@ function validateProductionEnvironment() {
       `Missing production environment variables: ${missing.join(', ')}`,
     );
   }
+
+  resolvePublicReportBaseUrl(
+    process.env.PUBLIC_REPORT_BASE_URL,
+    process.env.NODE_ENV,
+  );
 
   const allowedAccreditations = process.env.LAB_ALLOWED_ACCREDITATIONS;
   if (
