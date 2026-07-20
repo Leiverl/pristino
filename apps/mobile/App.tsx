@@ -1465,9 +1465,6 @@ function PristinoApp() {
                       {canWrite && inspectionStage === 'photo' ? (
                         <Card code="02 / EVIDENCIA" title="Captura y confirma la fotografía">
                           <SelectedLotStrip lot={selectedLot} />
-                          <Text style={styles.helpText}>
-                            La cámara solo documenta la muestra. No ejecuta ni simula inferencia.
-                          </Text>
                           {!permission ? (
                             <ActivityIndicator color={colors.coral} accessibilityLabel="Consultando permiso de cámara" />
                           ) : permission.granted ? (
