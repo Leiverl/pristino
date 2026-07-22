@@ -26,7 +26,7 @@ export function getInferenceAvailability(): InferenceAvailability {
     validated: manifest.wssv.validated,
     modelVersion: manifest.wssv.version,
     reason:
-      'YOLO11n-cls clasifica la foto localmente como cribado visual no validado. El resultado requiere confirmación de laboratorio.',
+      'Análisis visual aplicado a esta fotografía. Confirma el resultado con el proceso de laboratorio.',
   };
 }
 

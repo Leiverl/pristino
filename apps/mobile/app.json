@@ -30,7 +30,15 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "react-native-vision-camera",
+        {
+          "enableFrameProcessors": true,
+          "cameraPermissionText": "Pristino necesita acceso a la camara para capturar y analizar muestras del lote."
+        }
+      ],
+      "expo-asset"
     ],
     "extra": {
       "eas": {

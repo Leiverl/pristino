@@ -1,9 +1,20 @@
 import { StatusBar } from 'expo-status-bar';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView as ExpoCameraView, useCameraPermissions } from 'expo-camera';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { NitroModules } from 'react-native-nitro-modules';
+import { useRunOnJS } from 'react-native-worklets-core';
+import {
+  Camera as VisionCamera,
+  runAtTargetFps,
+  useCameraDevice,
+  useCameraPermission,
+  useFrameProcessor,
+} from 'react-native-vision-camera';
+import { useResizePlugin } from 'vision-camera-resize-plugin';
+import { useTensorflowModel } from 'react-native-fast-tflite';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AccessibilityInfo,
@@ -12,6 +23,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -46,6 +58,7 @@ import {
   type WssvAnalysisState,
   type WssvInferenceResult,
 } from './src/ml/inference';
+import type { CapturedPhoto } from './src/ml/wssv-types';
 import { createPhotoUploadPart } from './src/photo-upload-part';
 import * as SecureStore from './src/secure-storage';
 
@@ -62,6 +75,8 @@ type ThemeMode = 'light' | 'dark';
 type ToastTone = 'success' | 'error' | 'info';
 type ToastState = { id: number; message: string; tone: ToastTone };
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
+
+const liveWssvModelAsset = require('./assets/models/wssv-yolo11n-cls-224-fp32.tflite');
 
 type User = {
   id: string;
@@ -441,14 +456,19 @@ function PristinoApp() {
   const { colors, mode, styles } = useTheme();
   const insets = useSafeAreaInsets();
   const inferenceAvailability = getInferenceAvailability();
-  const cameraRef = useRef<CameraView | null>(null);
+  const cameraRef = useRef<VisionCamera | null>(null);
+  const webCameraRef = useRef<ExpoCameraView | null>(null);
   const busyRef = useRef(false);
   const toastIdRef = useRef(0);
   const inspectionRequestIdRef = useRef(Crypto.randomUUID());
   const draftPhotoIdRef = useRef<string | null>(null);
   const traceRequestRef = useRef(0);
   const usersRequestRef = useRef(0);
-  const [permission, requestPermission] = useCameraPermissions();
+  const { hasPermission: hasVisionCameraPermission, requestPermission: requestVisionCameraPermission } = useCameraPermission();
+  const [webCameraPermission, requestWebCameraPermission] = useCameraPermissions();
+  const hasCameraPermission = Platform.OS === 'web'
+    ? Boolean(webCameraPermission?.granted)
+    : hasVisionCameraPermission;
   const [isPending, setIsPending] = useState(false);
   const { width } = useWindowDimensions();
   const isCompact = width < 600;
@@ -474,6 +494,7 @@ function PristinoApp() {
   const [capturedPhotoUri, setCapturedPhotoUri] = useState<string | null>(null);
   const [wssvAnalysis, setWssvAnalysis] = useState<WssvAnalysisState>({ status: 'idle' });
   const [showCamera, setShowCamera] = useState(false);
+  const [cameraReviewPhoto, setCameraReviewPhoto] = useState<CapturedPhoto | null>(null);
   const [lastInspection, setLastInspection] = useState<InspectionResponse | null>(null);
   const [lastReport, setLastReport] = useState<ReportResponse | null>(null);
   const [lastAnchor, setLastAnchor] = useState<AnchorResponse | null>(null);
@@ -744,10 +765,21 @@ function PristinoApp() {
     setToast(null);
   }
 
+  function closeCamera() {
+    setShowCamera(false);
+    setCameraReviewPhoto(null);
+  }
+
+  function openCamera() {
+    clearMessages();
+    setCameraReviewPhoto(null);
+    setShowCamera(true);
+  }
+
   function resetInspectionDraft() {
     setCapturedPhotoUri(null);
     setWssvAnalysis({ status: 'idle' });
-    setShowCamera(false);
+    closeCamera();
     setInspectionForm(defaultInspectionForm);
     inspectionRequestIdRef.current = Crypto.randomUUID();
     draftPhotoIdRef.current = null;
@@ -783,7 +815,7 @@ function PristinoApp() {
 
   function handleModeChange(mode: AuthenticatedMode) {
     if (isPending) return;
-    setShowCamera(false);
+    closeCamera();
     setActiveMode(mode);
   }
 
@@ -866,14 +898,39 @@ function PristinoApp() {
 
     runAction(async () => {
       try {
-        if (!cameraRef.current) {
-          throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
+        if (Platform.OS === 'web') {
+          if (!webCameraRef.current) {
+            throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
+          }
+          const result = await webCameraRef.current.takePictureAsync({ quality: 0.82 });
+          setCameraReviewPhoto(result);
+        } else {
+          if (!cameraRef.current) {
+            throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
+          }
+          const result = await cameraRef.current.takePhoto({ flash: 'off' });
+          setCameraReviewPhoto({
+            uri: result.path.startsWith('file://') ? result.path : `file://${result.path}`,
+            width: result.width,
+            height: result.height,
+          });
         }
+      } catch (captureError) {
+        handleError(captureError);
+      }
+    });
+  }
 
-        const result = await cameraRef.current.takePictureAsync({ quality: 0.72 });
+  function handleConfirmCapturedPhoto() {
+    const photo = cameraReviewPhoto;
+    if (!photo) return;
+
+    clearMessages();
+    closeCamera();
+    runAction(async () => {
+      try {
         draftPhotoIdRef.current = null;
-        setCapturedPhotoUri(result.uri);
-        setShowCamera(false);
+        setCapturedPhotoUri(photo.uri);
         setWssvAnalysis({ status: 'running' });
         setInspectionForm((current) => ({
           ...current,
@@ -886,7 +943,7 @@ function PristinoApp() {
         }));
 
         try {
-          const analysis = await runWssvInference(result);
+          const analysis = await runWssvInference(photo);
           setWssvAnalysis({ status: 'complete', result: analysis });
           const detected = analysis.wssvDetected;
           const confidence = analysis.confidence;
@@ -900,22 +957,22 @@ function PristinoApp() {
               wssvProvenance: 'MODEL_UNVALIDATED',
               wssvModelVersion: analysis.modelVersion,
             }));
-            showToast('Foto capturada y análisis WSSV completado.', 'success');
+            showToast('Fotografía confirmada y análisis visual completado.', 'success');
           } else {
             showToast(
-              'Foto capturada. El modelo no obtuvo una conclusión; completa la evaluación manual.',
+              'La fotografía fue confirmada. Toma otra foto o completa la evaluación visual.',
               'info',
             );
           }
         } catch (analysisError) {
           setWssvAnalysis({ status: 'error', message: getErrorMessage(analysisError) });
           showToast(
-            'Foto capturada. El cribado automático no estuvo disponible; puedes continuar manualmente.',
+            'La fotografía fue confirmada. Puedes continuar con la evaluación visual.',
             'info',
           );
         }
-      } catch (captureError) {
-        handleError(captureError);
+      } catch (confirmationError) {
+        handleError(confirmationError);
       }
     });
   }
@@ -1005,7 +1062,7 @@ function PristinoApp() {
           setLastAnchor(null);
           showToast(
             inspectionPayload.source === 'MODEL_UNVALIDATED'
-              ? 'Inspección con cribado WSSV registrada. El servidor mantuvo la evidencia como no validada.'
+              ? 'Inspección con análisis WSSV registrada. El semáforo fue actualizado.'
               : 'Inspección manual registrada. El semáforo fue recalculado por el servidor.',
             'success',
           );
@@ -1507,42 +1564,30 @@ function PristinoApp() {
                       {canWrite && inspectionStage === 'photo' ? (
                         <Card code="02 / EVIDENCIA" title="Captura y confirma la fotografía">
                           <SelectedLotStrip lot={selectedLot} />
-                          {!permission ? (
+                          {Platform.OS === 'web' && !webCameraPermission ? (
                             <ActivityIndicator color={colors.coral} accessibilityLabel="Consultando permiso de cámara" />
-                          ) : permission.granted ? (
+                          ) : !hasCameraPermission ? (
+                            <ActionButton
+                              label="Permitir acceso a cámara"
+                              onPress={() =>
+                                void (Platform.OS === 'web'
+                                  ? requestWebCameraPermission()
+                                  : requestVisionCameraPermission())
+                              }
+                              reduceMotion={reduceMotion}
+                            />
+                          ) : (
                             <>
                               <ActionButton
-                                label={showCamera ? 'Cerrar cámara' : capturedPhotoUri ? 'Repetir captura' : 'Abrir cámara'}
-                                onPress={() => setShowCamera((current) => !current)}
+                                label={capturedPhotoUri ? 'Tomar otra foto' : 'Abrir cámara'}
+                                onPress={openCamera}
                                 disabled={isPending}
                                 variant="secondary"
                                 reduceMotion={reduceMotion}
-                                accessibilityState={{ expanded: showCamera }}
                               />
-                              {showCamera ? (
-                                <View style={styles.cameraWrapper}>
-                                  <View style={styles.cameraFrame}>
-                                    <CameraView ref={cameraRef} style={styles.camera} facing="back" />
-                                    <View pointerEvents="none" style={styles.cameraGuide} />
-                                  </View>
-                                  <ActionButton
-                                    label="Capturar fotografía"
-                                    onPress={handleCapturePhoto}
-                                    isPending={isPending}
-                                    reduceMotion={reduceMotion}
-                                  />
-                                </View>
-                              ) : null}
                             </>
-                          ) : (
-                            <ActionButton
-                              label="Permitir acceso a cámara"
-                              onPress={() => void requestPermission()}
-                              reduceMotion={reduceMotion}
-                            />
                           )}
-
-                          {capturedPhotoUri && !showCamera ? (
+                          {capturedPhotoUri ? (
                             <View style={styles.photoProof}>
                               <Image
                                 source={{ uri: capturedPhotoUri }}
@@ -1576,7 +1621,6 @@ function PristinoApp() {
                                 : undefined
                             }
                             provenance={inspectionForm.wssvProvenance}
-                            modelVersion={inspectionForm.wssvModelVersion}
                           />
                           <DeclarationField
                             label="Medición manual de metabisulfito"
@@ -1743,15 +1787,9 @@ function PristinoApp() {
                               [
                                 'Fuente WSSV',
                                 inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
-                                  ? 'MODELO · NO VALIDADO'
-                                  : 'MANUAL · NO VERIFICADA',
+                                  ? 'ANÁLISIS VISUAL'
+                                  : 'EVALUACIÓN MANUAL',
                               ],
-                              ...(inspectionForm.wssvModelVersion
-                                ? ([['Modelo WSSV', inspectionForm.wssvModelVersion]] as Array<[
-                                    string,
-                                    string,
-                                  ]>)
-                                : []),
                               ['Foto', capturedPhotoUri ? 'CAPTURADA' : 'FALTANTE'],
                               [
                                 'Metabisulfito',
@@ -2128,7 +2166,7 @@ function PristinoApp() {
 
             <View style={styles.footer}>
               <Text style={styles.footerMark}>Pristino / Instrumento de campo</Text>
-              <Text style={styles.footerText}>La evidencia manual permanece identificada como no verificada.</Text>
+              <Text style={styles.footerText}>Registro y trazabilidad de cada inspección.</Text>
             </View>
           </View>
         </ScrollView>
@@ -2152,6 +2190,18 @@ function PristinoApp() {
         ) : null}
       </View>
     </KeyboardAvoidingView>
+      <CameraCaptureModal
+        visible={showCamera}
+        cameraRef={cameraRef}
+        webCameraRef={webCameraRef}
+        reviewPhoto={cameraReviewPhoto}
+        isPending={isPending}
+        reduceMotion={reduceMotion}
+        onClose={closeCamera}
+        onCapture={handleCapturePhoto}
+        onRetake={() => setCameraReviewPhoto(null)}
+        onConfirm={handleConfirmCapturedPhoto}
+      />
   </View>
   );
 }
@@ -2262,7 +2312,7 @@ function ProfileView({
 
 const modeIcons: Record<AuthenticatedMode, { active: IoniconName; inactive: IoniconName }> = {
   overview: { active: 'grid', inactive: 'grid-outline' },
-  inspection: { active: 'scan', inactive: 'scan-outline' },
+  inspection: { active: 'clipboard', inactive: 'clipboard-outline' },
   health: { active: 'shield-checkmark', inactive: 'shield-checkmark-outline' },
   evidence: { active: 'documents', inactive: 'documents-outline' },
   profile: { active: 'person', inactive: 'person-outline' },
@@ -3225,6 +3275,212 @@ function SelectedLotStrip({ lot }: { lot: Lot | null }) {
   );
 }
 
+function LiveWssvCamera({
+  cameraRef,
+  isActive,
+}: {
+  cameraRef: { current: VisionCamera | null };
+  isActive: boolean;
+}) {
+  const { colors, styles } = useTheme();
+  const device = useCameraDevice('back');
+  const { resize } = useResizePlugin();
+  const tensorflow = useTensorflowModel(liveWssvModelAsset, []);
+  const boxedModel = useMemo(
+    () => (tensorflow.state === 'loaded' ? NitroModules.box(tensorflow.model) : undefined),
+    [tensorflow],
+  );
+  const [reading, setReading] = useState<{ healthy: number; wssv: number } | null>(null);
+  const reportReading = useRunOnJS((healthy: number, wssv: number) => {
+    if (!Number.isFinite(healthy) || !Number.isFinite(wssv)) return;
+    setReading((current) => {
+      if (
+        current &&
+        Math.abs(current.healthy - healthy) < 0.02 &&
+        Math.abs(current.wssv - wssv) < 0.02
+      ) {
+        return current;
+      }
+      return { healthy, wssv };
+    });
+  }, []);
+
+  const frameProcessor = useFrameProcessor(
+    (frame) => {
+      'worklet';
+      if (!boxedModel) return;
+
+      runAtTargetFps(2, () => {
+        'worklet';
+        try {
+          const resized = resize(frame, {
+            scale: { width: 224, height: 224 },
+            pixelFormat: 'rgb',
+            dataType: 'float32',
+          });
+          const input = resized.buffer.slice(
+            resized.byteOffset,
+            resized.byteOffset + resized.byteLength,
+          ) as ArrayBuffer;
+          const outputs = boxedModel.unbox().runSync([input]);
+          const probabilities = new Float32Array(outputs[0]);
+          if (probabilities.length !== 2) return;
+          reportReading(probabilities[0], probabilities[1]);
+        } catch {
+          // The captured-photo flow remains available when a device cannot process live frames.
+        }
+      });
+    },
+    [boxedModel, reportReading, resize],
+  );
+
+  if (!device) {
+    return (
+      <View style={styles.cameraUnavailable}>
+        <Text style={styles.cameraUnavailableText}>No se encontró una cámara disponible.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.cameraLiveSurface}>
+      <VisionCamera
+        ref={cameraRef}
+        style={styles.cameraFullscreen}
+        device={device}
+        isActive={isActive}
+        photo
+        pixelFormat="rgb"
+        frameProcessor={frameProcessor}
+      />
+      <View style={styles.liveReadingPill} pointerEvents="none">
+        {reading ? (
+          <>
+            <View style={[styles.liveReadingSignal, { backgroundColor: reading.wssv >= reading.healthy ? colors.trafficRed : colors.kelp }]} />
+            <Text style={styles.liveReadingText}>WSSV {formatPercentage(reading.wssv)}</Text>
+            <Text style={styles.liveReadingDivider}>/</Text>
+            <Text style={styles.liveReadingText}>Saludable {formatPercentage(reading.healthy)}</Text>
+          </>
+        ) : (
+          <Text style={styles.liveReadingText}>Preparando lectura en vivo</Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function CameraCaptureModal({
+  visible,
+  cameraRef,
+  webCameraRef,
+  reviewPhoto,
+  isPending,
+  reduceMotion,
+  onClose,
+  onCapture,
+  onRetake,
+  onConfirm,
+}: {
+  visible: boolean;
+  cameraRef: { current: VisionCamera | null };
+  webCameraRef: { current: ExpoCameraView | null };
+  reviewPhoto: CapturedPhoto | null;
+  isPending: boolean;
+  reduceMotion: boolean;
+  onClose: () => void;
+  onCapture: () => void;
+  onRetake: () => void;
+  onConfirm: () => void;
+}) {
+  const { colors, styles } = useTheme();
+  const insets = useSafeAreaInsets();
+  const isReviewing = Boolean(reviewPhoto);
+
+  return (
+    <Modal
+      visible={visible}
+      animationType={reduceMotion ? 'none' : 'fade'}
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <View style={styles.cameraModal}>
+        <StatusBar style="light" />
+        {reviewPhoto ? (
+          <Image
+            source={{ uri: reviewPhoto.uri }}
+            style={styles.cameraReviewImage}
+            accessibilityRole="image"
+            accessibilityLabel="Fotografía capturada para revisión"
+          />
+        ) : (
+          Platform.OS === 'web' ? (
+            <ExpoCameraView ref={webCameraRef} style={styles.cameraFullscreen} facing="back" />
+          ) : (
+            <LiveWssvCamera cameraRef={cameraRef} isActive={visible} />
+          )
+        )}
+        <View pointerEvents="none" style={styles.cameraContrastLayer} />
+        {!isReviewing ? <View pointerEvents="none" style={styles.cameraGuideFullscreen} /> : null}
+
+        <View style={[styles.cameraTopBar, { paddingTop: Math.max(insets.top, 16) }]}>
+          <Pressable
+            style={styles.cameraCloseButton}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar cámara"
+          >
+            <Ionicons name="close" size={24} color={colors.salt} />
+          </Pressable>
+          <View style={styles.cameraTopCopy}>
+            <Text style={styles.cameraTopTitle}>{isReviewing ? 'Revisa la fotografía' : 'Captura de muestra'}</Text>
+            <Text style={styles.cameraTopText}>
+              {isReviewing ? 'Confirma el encuadre antes de continuar.' : 'Encuadra el camarón dentro de la guía.'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={[styles.cameraBottomDock, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+          {isReviewing ? (
+            <View style={styles.cameraReviewActions}>
+              <Pressable
+                style={[styles.cameraActionButton, styles.cameraSecondaryAction]}
+                onPress={onRetake}
+                disabled={isPending}
+                accessibilityRole="button"
+                accessibilityLabel="Tomar otra fotografía"
+              >
+                <Ionicons name="refresh-outline" size={19} color={colors.salt} />
+                <Text style={styles.cameraSecondaryActionText}>Tomar de nuevo</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.cameraActionButton, styles.cameraPrimaryAction]}
+                onPress={onConfirm}
+                disabled={isPending}
+                accessibilityRole="button"
+                accessibilityLabel="Usar esta fotografía"
+              >
+                <Ionicons name="checkmark" size={20} color={colors.harborDeep} />
+                <Text style={styles.cameraPrimaryActionText}>Usar esta foto</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              style={styles.cameraShutter}
+              onPress={onCapture}
+              disabled={isPending}
+              accessibilityRole="button"
+              accessibilityLabel="Tomar fotografía"
+              accessibilityState={{ busy: isPending }}
+            >
+              <View style={styles.cameraShutterInner} />
+            </Pressable>
+          )}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
   const { colors, styles } = useTheme();
   if (analysis.status === 'idle') return null;
@@ -3235,11 +3491,10 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
         <View style={styles.mlPanelHeader}>
           <ActivityIndicator color={colors.coral} accessibilityLabel="Analizando WSSV" />
           <View style={styles.mlPanelCopy}>
-            <Text style={styles.mlPanelCode}>YOLO11N-CLS / ANÁLISIS LOCAL</Text>
-            <Text style={styles.mlPanelTitle}>Procesando la muestra</Text>
+            <Text style={styles.mlPanelTitle}>Analizando la fotografía</Text>
           </View>
         </View>
-        <Text style={styles.mlPanelText}>Preparando la imagen y clasificando el cribado WSSV.</Text>
+        <Text style={styles.mlPanelText}>Revisando patrones visuales de la muestra.</Text>
       </View>
     );
   }
@@ -3247,9 +3502,8 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
   if (analysis.status === 'error') {
     return (
       <View style={styles.mlPanel} accessibilityLiveRegion="polite">
-        <Text style={styles.mlPanelCode}>CRIBADO NO DISPONIBLE</Text>
-        <Text style={styles.mlPanelTitle}>Continúa con evaluación manual</Text>
-        <Text style={styles.mlPanelText} selectable>{analysis.message}</Text>
+        <Text style={styles.mlPanelTitle}>Análisis no disponible</Text>
+        <Text style={styles.mlPanelText}>Puedes continuar con la evaluación visual de la muestra.</Text>
       </View>
     );
   }
@@ -3261,18 +3515,13 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
       <View style={styles.mlPanelHeader}>
         <View style={[styles.mlSignal, { backgroundColor: presentation.color }]} />
         <View style={styles.mlPanelCopy}>
-          <Text style={styles.mlPanelCode}>YOLO11N-CLS / CRIBADO NO VALIDADO</Text>
           <Text style={styles.mlPanelTitle} selectable>{presentation.title}</Text>
         </View>
       </View>
       <Text style={styles.mlPanelText} selectable>{presentation.description}</Text>
       <View style={styles.mlStats}>
-        <Text style={styles.mlStat} selectable>
-          Confianza {result.confidence === null ? '—' : formatPercentage(result.confidence)}
-        </Text>
-        <Text style={styles.mlStat} selectable>Prob. WSSV {formatPercentage(result.classProbabilities.wssv)}</Text>
-        <Text style={styles.mlStat} selectable>Prob. saludable {formatPercentage(result.classProbabilities.healthy)}</Text>
-        <Text style={styles.mlStat} selectable>{result.durationMs} ms</Text>
+        <Text style={styles.mlStat} selectable>WSSV {formatPercentage(result.classProbabilities.wssv)}</Text>
+        <Text style={styles.mlStat} selectable>Saludable {formatPercentage(result.classProbabilities.healthy)}</Text>
       </View>
     </View>
   );
@@ -3281,26 +3530,21 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
 function EvidenceNotice({
   inferenceReason,
   provenance = 'MANUAL',
-  modelVersion,
 }: {
   inferenceReason?: string;
   provenance?: 'MANUAL' | 'MODEL_UNVALIDATED';
-  modelVersion?: string | null;
 }) {
   const { styles } = useTheme();
   const isModel = provenance === 'MODEL_UNVALIDATED';
   return (
     <View style={styles.evidenceNotice}>
       <Text style={styles.evidenceNoticeTitle}>
-        {isModel ? 'FUENTE / MODELO NO VALIDADO' : 'FUENTE / MANUAL NO VERIFICADA'}
+        {isModel ? 'ANÁLISIS VISUAL' : 'EVALUACIÓN MANUAL'}
       </Text>
       <Text style={styles.evidenceNoticeText}>
         {inferenceReason ??
-          'La inferencia automatizada no se utiliza en este flujo. Registra únicamente observaciones manuales.'}
+          'Registra las observaciones de la muestra para completar esta inspección.'}
       </Text>
-      {isModel && modelVersion ? (
-        <Text style={styles.evidenceNoticeVersion} selectable>{modelVersion}</Text>
-      ) : null}
     </View>
   );
 }
@@ -3838,15 +4082,15 @@ function formatInspectionStatus(status: string) {
 
 function formatInspectionSource(source: string) {
   if (source === 'MODEL_VALIDATED') return 'Modelo validado';
-  if (source === 'MODEL_UNVALIDATED') return 'Modelo no validado';
+  if (source === 'MODEL_UNVALIDATED') return 'Análisis visual';
   if (source === 'MANUAL') return 'Entrada manual';
   return formatLabel(source);
 }
 
 function formatLabResultSource(source: string | null) {
   if (source === 'SIGNED_WEBHOOK') return 'Webhook de laboratorio firmado';
-  if (source === 'UNVERIFIED_MANUAL') return 'Laboratorio manual no verificado';
-  return 'Fuente de laboratorio no indicada';
+  if (source === 'UNVERIFIED_MANUAL') return 'Registro manual de laboratorio';
+  return 'Fuente de laboratorio pendiente';
 }
 
 function hasSignedAnalyticalEvidence(inspection: TraceInspection) {
@@ -3867,8 +4111,8 @@ function formatEvidenceTrust(inspection: TraceInspection) {
   }
   if (hasSignedAnalyticalEvidence(inspection)) return 'Evidencia analítica firmada';
   if (inspection.source === 'MODEL_VALIDATED') return 'Resultado de modelo validado';
-  if (inspection.source === 'MODEL_UNVALIDATED') return 'Cribado de modelo no validado';
-  return 'Observación manual no verificada';
+  if (inspection.source === 'MODEL_UNVALIDATED') return 'Análisis visual pendiente de laboratorio';
+  return 'Observación manual registrada';
 }
 
 function formatApprovalStatus(status: string) {
@@ -3878,7 +4122,7 @@ function formatApprovalStatus(status: string) {
 }
 
 function formatRegulatoryVersion(version: string) {
-  return version === 'UNVERIFIED_DEFAULT' ? 'Predeterminada no verificada' : version;
+  return version === 'UNVERIFIED_DEFAULT' ? 'Predeterminada' : version;
 }
 
 function formatWssvTolerance(tolerance: string | null) {
@@ -3967,21 +4211,21 @@ function getWssvPresentation(result: WssvInferenceResult, colors: ThemeColors) {
   if (result.verdict === 'WSSV_CANDIDATE') {
     return {
       color: colors.trafficRed,
-      title: 'Clasificación compatible con WSSV',
-      description: 'El clasificador asignó mayor probabilidad a WSSV. El resultado no constituye diagnóstico.',
+      title: 'Resultado compatible con WSSV',
+      description: 'La imagen presenta patrones compatibles. Continúa con la confirmación de laboratorio.',
     };
   }
   if (result.verdict === 'HEALTHY_CANDIDATE') {
     return {
       color: colors.trafficGreen,
-      title: 'Clasificación visual saludable',
-      description: 'El clasificador asignó mayor probabilidad a Healthy. Esto no confirma ausencia de WSSV.',
+      title: 'Resultado visual favorable',
+      description: 'La imagen se clasificó como saludable. Mantén el protocolo de revisión del lote.',
     };
   }
   return {
     color: colors.trafficYellow,
-    title: 'Resultado no concluyente',
-    description: 'La fotografía no alcanzó confianza suficiente. Registra la evaluación manual.',
+    title: 'Vuelve a tomar la fotografía',
+    description: 'Mejora la luz, el enfoque y el encuadre para obtener una lectura más clara.',
   };
 }
 
@@ -4699,6 +4943,82 @@ function createStyles(colors: ThemeColors) {
   cameraFrame: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, position: 'relative', overflow: 'hidden', borderRadius: 14, borderWidth: 1, borderColor: colors.lineStrong },
   camera: { flex: 1 },
   cameraGuide: { position: 'absolute', top: '5%', left: '16%', width: '68%', aspectRatio: 1, borderWidth: 1, borderColor: colors.saltMuted },
+  cameraModal: { flex: 1, backgroundColor: colors.harborDeep },
+  cameraFullscreen: { ...StyleSheet.absoluteFill },
+  cameraLiveSurface: { ...StyleSheet.absoluteFill },
+  cameraUnavailable: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 28 },
+  cameraUnavailableText: { color: colors.salt, fontSize: 15, lineHeight: 22, textAlign: 'center', fontWeight: '700' },
+  cameraReviewImage: { ...StyleSheet.absoluteFill, resizeMode: 'cover' },
+  cameraContrastLayer: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(5, 20, 20, 0.2)' },
+  cameraGuideFullscreen: {
+    position: 'absolute',
+    top: '21%',
+    left: '9%',
+    width: '82%',
+    aspectRatio: 1,
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.86)',
+    borderStyle: 'dashed',
+  },
+  cameraTopBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18 },
+  cameraCloseButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(5, 20, 20, 0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  cameraTopCopy: { flex: 1, gap: 2 },
+  cameraTopTitle: { color: colors.salt, fontSize: 17, lineHeight: 22, fontWeight: '800' },
+  cameraTopText: { color: 'rgba(255, 255, 255, 0.84)', fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  cameraBottomDock: { marginTop: 'auto', paddingHorizontal: 22, alignItems: 'center' },
+  liveReadingPill: {
+    position: 'absolute',
+    bottom: 126,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(5, 20, 20, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  liveReadingSignal: { width: 8, height: 8, borderRadius: 4 },
+  liveReadingText: { color: colors.salt, fontSize: 12, lineHeight: 16, fontWeight: '800' },
+  liveReadingDivider: { color: 'rgba(255, 255, 255, 0.5)', fontSize: 12, lineHeight: 16 },
+  cameraShutter: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 4,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(5, 20, 20, 0.36)',
+  },
+  cameraShutterInner: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.salt },
+  cameraReviewActions: { width: '100%', flexDirection: 'row', gap: 10 },
+  cameraActionButton: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+  },
+  cameraSecondaryAction: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.65)', backgroundColor: 'rgba(5, 20, 20, 0.56)' },
+  cameraPrimaryAction: { backgroundColor: colors.coral },
+  cameraSecondaryActionText: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '800' },
+  cameraPrimaryActionText: { color: colors.harborDeep, fontSize: 13, lineHeight: 18, fontWeight: '800' },
   photoProof: { gap: 12 },
   previewImage: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: colors.harborDeep, resizeMode: 'cover' },
   mlPanel: {
