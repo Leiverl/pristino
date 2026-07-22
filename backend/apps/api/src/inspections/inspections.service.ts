@@ -290,11 +290,12 @@ export class InspectionsService {
     }
 
     // The database validates signed evidence against its own clock. Use a
-    // small safety margin so independently hosted API and database clocks do
-    // not reject an otherwise valid immutable laboratory result.
+    // small safety margin, but never predate the inspection it confirms.
     const labConfirmedAt = labConfirmed
       ? context.source === LabResultSource.SIGNED_WEBHOOK
-        ? new Date(Date.now() - 5_000)
+        ? new Date(
+            Math.max(Date.now() - 5_000, inspection.conductedAt.getTime()),
+          )
         : new Date()
       : null;
 

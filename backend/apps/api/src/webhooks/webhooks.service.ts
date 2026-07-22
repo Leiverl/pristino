@@ -32,11 +32,16 @@ export class WebhooksService {
     input: SimulateLabResultDto,
     requestUser: AuthenticatedUser,
   ) {
-    await this.inspectionsService.findOne(inspectionId, requestUser);
+    const inspection = await this.inspectionsService.findOne(
+      inspectionId,
+      requestUser,
+    );
     const nonce = randomUUID();
     // PostgreSQL also validates these timestamps while writing the immutable
-    // evidence. Keep generated demo timestamps safely behind its clock.
-    const now = new Date(Date.now() - 1_000).toISOString();
+    // evidence. Keep them after the inspection while safely behind its clock.
+    const now = new Date(
+      Math.max(Date.now() - 5_000, inspection.conductedAt.getTime()),
+    ).toISOString();
     const certificateReference = `SANDBOX-${Date.now()}-${nonce.slice(0, 8)}`;
     const certificateDocument = JSON.stringify({
       sandbox: true,

@@ -150,6 +150,7 @@ describe('InspectionsService provenance', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: 'inspection-1',
           lotId: 'lot-1',
+          conductedAt: new Date('2026-07-17T07:00:00.000Z'),
           labConfirmed: true,
           labResultSource: LabResultSource.UNVERIFIED_MANUAL,
         }),
