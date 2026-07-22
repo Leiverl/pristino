@@ -1,92 +1,186 @@
 # Pristino
 
-Control preexportación y trazabilidad sanitaria para lotes de camarón. Inspecciones offline-first, reportes inmutables con anclaje blockchain y visor público de reportes.
+Plataforma de control preexportacion y trazabilidad sanitaria para lotes de camaron. Integra captura movil offline-first, cribado WSSV local, evidencia de laboratorio, reglas de mercado gobernadas, reportes inmutables, QR publico y anclaje de integridad.
 
-## Aplicaciones
+> **Estado:** demostracion empresarial integral. El flujo tecnico esta implementado y los servicios web estan desplegados, pero Pristino no constituye por si solo un diagnostico, certificado de laboratorio, aprobacion regulatoria ni autorizacion de exportacion.
 
-| Paquete | Tecnología | Propósito | Despliegue |
-|---|---|---|---|
-| `apps/mobile` | Expo / React Native 0.86 | Captura offline, inspección, expediente, QR | APK interno vía EAS |
-| `apps/dashboard` | Next.js 16 App Router | Admin, CRUD, trazabilidad, reportes | Vercel |
-| `backend/apps/api` | NestJS | API REST, JWT, webhooks, Storage, anclajes | Railway |
-| `backend/apps/worker` | NestJS | Mantenimiento programado (sesiones vencidas) | Railway |
-| `backend/libs/prisma` | Prisma | Esquema PostgreSQL compartido | — |
-| `ml/` | Python / YOLO / TensorFlow Lite | WSSV on-device operativo para demo; validación futura | APK |
+## Entornos publicados
 
-## URLs productivas
+| Servicio | URL | Comprobacion |
+| --- | --- | --- |
+| Dashboard | [pristino-dashboard.vercel.app](https://pristino-dashboard.vercel.app) | Login, administracion y visor de operaciones |
+| API | [pristino-production.up.railway.app](https://pristino-production.up.railway.app) | `GET /health` |
+| Worker | [pristino-worker-production.up.railway.app](https://pristino-worker-production.up.railway.app) | `GET /health` |
+| Reporte publico | `/public/report/[hash]` en el dashboard | Snapshot de solo lectura |
+| APK Android | [Expo EAS](https://expo.dev/accounts/leiverl/projects/pristino/builds) | Perfil interno `preview` |
 
-- **API**: `https://pristino-production.up.railway.app`
-- **Dashboard**: `https://pristino-dashboard.vercel.app`
-- **Worker**: `https://pristino-worker-production.up.railway.app`
+## Credenciales de demostracion
 
-## Credenciales DEMO
-
-| Rol | Email | Contraseña |
-|---|---|---|
+| Rol | Correo | Contrasena |
+| --- | --- | --- |
 | Administrador | `administrador@gmail.com` | `Admin123!` |
 | Supervisor | `supervisor@gmail.com` | `Supervisor123!` |
 | Importador | `importador@gmail.com` | `Importador123!` |
 
-## Desarrollo
+Estas cuentas pertenecen exclusivamente al entorno DEMO. Deben eliminarse o rotarse antes de cualquier piloto con datos reales.
+
+## Que incluye
+
+### Mobile
+
+- Cinco secciones: Resumen, Inspeccion, Sanidad, Expediente y Perfil.
+- Captura con camara, persistencia local y sincronizacion con identificadores idempotentes.
+- Cola SQLite aislada por usuario, empresa y origen del API.
+- Inferencia WSSV on-device con YOLO11n TFLite, preprocesamiento `512x512` y NMS.
+- Resultado editable y fallback manual cuando el runtime o la prediccion no estan disponibles.
+- Procedencia `MODEL_UNVALIDATED`; nunca se registra como modelo cientificamente validado.
+- Notificaciones temporales, estados de carga y diseno responsivo para Android y web de desarrollo.
+
+### Dashboard
+
+- Resumen operativo, lotes, inspecciones, evidencia, mercados y administracion.
+- Gestion multiempresa con acceso transversal solo para `ADMIN`.
+- Aprobacion y revocacion trazable de versiones regulatorias.
+- Simulacion de laboratorio ficticio para metabisulfito y WSSV.
+- Generacion, consulta, supersesion y anclaje de reportes.
+- Visor publico multiidioma ES/EN/JA/ZH.
+
+### API y worker
+
+- NestJS con guard JWT global, refresh rotativo, roles, Helmet, CORS, validacion y rate limiting.
+- Empresas, usuarios, lotes, fotos, inspecciones, sanidad, reglas, reportes y anclajes.
+- Storage autenticado en Cloudinary o bucket privado de Supabase.
+- Webhook de laboratorio real opcional con HMAC sobre el cuerpo JSON exacto.
+- Sandbox de laboratorio interno sin secretos ni servicios externos.
+- Worker independiente que elimina sesiones expiradas o revocadas antiguas al iniciar y cada hora.
+
+## Limites de confianza
+
+- Una foto puede apoyar un **cribado**, pero no confirma WSSV ni mide metabisulfito.
+- El modelo incluido en el APK no tiene validacion cientifica externa ni licencia comercial resuelta.
+- Solo `SIGNED_WEBHOOK` con expediente estructurado y laboratorio permitido se considera evidencia analitica productiva.
+- `UNVERIFIED_MANUAL`, `MODEL_UNVALIDATED` y `SANDBOX` nunca habilitan confianza analitica.
+- GREEN requiere evidencia confiable y una regla de mercado `APPROVED`, vigente y coherente con su revision.
+- La aprobacion dentro de Pristino documenta una revision interna; no sustituye asesoria juridica ni decisiones de la autoridad.
+- Cada reporte es un snapshot inmutable. Los cambios posteriores generan una nueva version y superseden la anterior.
+
+## Arquitectura
+
+| Ruta | Tecnologia | Responsabilidad |
+| --- | --- | --- |
+| `apps/mobile` | Expo 57, React Native 0.86, React 19 | Captura, TFLite, SQLite y operacion movil |
+| `apps/dashboard` | Next.js 16, React 19, Tailwind CSS 4 | Operaciones web y visor publico |
+| `backend/apps/api` | NestJS 11, Prisma Client, PostgreSQL | API REST, auth, evidencia, reportes y storage |
+| `backend/apps/worker` | NestJS 11 | Mantenimiento de sesiones y health operativo |
+| `backend/libs/prisma` | Prisma 6 | Esquema, migraciones y seed inicial |
+| `ml` | Python, Ultralytics, TensorFlow Lite | Preparacion, validacion y exportacion de modelos |
+| `marketing/higgsfield` | Higgsfield + render local | Material audiovisual de presentacion |
+
+El monorepo usa npm workspaces y Turborepo. Los limites de workspace son `apps/*`, `backend/apps/*` y `backend/libs/*`.
+
+## Requisitos
+
+- Node.js 24.x.
+- npm 11.12.1.
+- PostgreSQL compatible con el esquema de Prisma.
+- Para la cadena completa de migraciones, un proyecto Supabase con Storage.
+- Android Studio o dispositivo Android para desarrollo nativo.
+- Cuenta Expo para generar APK con EAS.
+
+## Instalacion
 
 ```bash
 npm ci
 npm run prisma:generate
-npm run dev            # todos los servicios
-npm run dev:dashboard  # solo dashboard
-npm run dev:mobile     # solo mobile (expo)
-
-# Sembrar datos demo
-npm run demo:seed
+npm run prisma:validate
 ```
 
-El backend requiere `DATABASE_URL` y `DIRECT_URL`. Dashboard y mobile usan el API Railway de demostración
-por defecto; `NEXT_PUBLIC_API_URL` y `EXPO_PUBLIC_API_URL` solo son necesarias para reemplazar ese destino.
+`DATABASE_URL` y `DIRECT_URL` son necesarias para los comandos Prisma. Los servicios Nest cargan `.env` desde el directorio de trabajo del paquete, no desde la raiz de forma garantizada; exporta variables o usa archivos locales ignorados dentro del workspace que ejecutes.
+
+## Desarrollo
+
+```bash
+npm run dev             # actualmente ejecuta la tarea dev disponible del dashboard
+npm run dev:api         # http://localhost:3001
+npm run dev:worker      # http://localhost:3002
+npm run dev:dashboard   # http://localhost:3000
+npm run dev:mobile      # Expo / Metro
+```
+
+Para levantar el sistema completo en local, ejecuta API, worker, dashboard y Metro en terminales separadas con los comandos especificos anteriores.
+
+Los clientes deben apuntar al API correcto:
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:3001
+EXPO_PUBLIC_API_URL=http://localhost:3001
+```
+
+Para un emulador Android, `localhost` representa al emulador. Usa `http://10.0.2.2:3001` si el API corre en el equipo anfitrion, o conserva el API Railway para pruebas integradas.
+
+## Base de datos
+
+```bash
+npm run prisma:generate
+npm run prisma:validate
+npm run prisma:migrate:deploy
+npm run prisma:seed
+```
+
+Las migraciones son la fuente de verdad. No uses `prisma db push` para desplegar cambios: no reproduce los triggers de inmutabilidad ni la configuracion privada de Storage.
+
+La migracion `20260717001000_private_storage_bucket` usa tablas de Supabase Storage y no funciona contra PostgreSQL simple. `docker-compose.yml` es una ayuda local limitada, no una replica de produccion.
 
 ## Calidad
 
+Replica CI desde la raiz:
+
 ```bash
+npm run prisma:generate
+npm run prisma:validate
 npm run lint
 npm run typecheck
 npm test
+npm run ml:test
 npm run build
 ```
 
-## Mobile APK
+Las pruebas unitarias de API y worker usan mocks. Las E2E, la verificacion de migraciones desde cero y el smoke productivo requieren infraestructura real y no forman parte de la ejecucion normal de CI.
+
+## Datos DEMO y smoke
+
+```bash
+npm run demo:seed
+```
+
+`demo:seed` es idempotente y opera contra el API configurado. Revisa el destino antes de ejecutarlo.
+
+`npm run smoke:production` crea datos y objetos reales. Exige `SMOKE_API_BASE_URL` y la frase exacta de confirmacion solicitada por el script; debe ejecutarse primero en staging y solo con autorizacion expresa.
+
+## APK Android
 
 ```bash
 cd apps/mobile
 npx eas build --profile preview --platform android
 ```
 
-Perfil `preview`: APK interno, `EXPO_PUBLIC_API_URL=https://pristino-production.up.railway.app`, autoIncrement.
-La inferencia WSSV usa un módulo nativo y debe probarse en el APK, no en Expo Go.
+El perfil `preview` genera un APK interno, incrementa `versionCode` e inyecta el API Railway. El modulo TFLite requiere una compilacion nativa; **Expo Go no sirve para validar WSSV**.
 
-## Arquitectura
+## Despliegue
 
-- **Auth**: JWT + refresh token. Guard global; rutas públicas marcadas con `@Public()`.
-- **Multiempresa**: Aislamiento por `companyId` en servicios (no RLS). Rol `ADMIN` cruza empresas.
-- **Offline**: SQLite local con cola de reintentos. Fotos persistentes en `expo-file-system`.
-- **WSSV on-device**: YOLO11n TFLite analiza la captura localmente, aplica NMS y registra versión, confianza y procedencia `MODEL_UNVALIDATED`.
-- **Reportes inmutables**: Snapshot del lote al generar. Hash SHA-256 del snapshot + PDF. QR vincula `sha256(snapshot + ":" + pdf)`.
-- **Anclajes**: PoESig (firma off-chain) o Polygon (on-chain). Relación hash contenida conservada.
-- **Laboratorio**: Webhook firmado con HMAC. Solo `SIGNED_WEBHOOK` reemplaza cribado manual como evidencia.
-- **Semáforo**: Conservador. RED ante cualquier indicio adverso. GREEN solo con evidencia confiable y reglas vigentes.
+- API Railway: `/railway.json`; aplica migraciones en `preDeployCommand`.
+- Worker Railway: usar explicitamente `/railway-worker.json`; no aplica migraciones.
+- Dashboard Vercel: Root Directory `apps/dashboard` y `NEXT_PUBLIC_API_URL` obligatoria.
+- Mobile: EAS `preview` para APK interno; `production` queda reservado para distribucion formal.
 
-## Alcance De Demostración Y Validación Futura
+Consulta [DEPLOY_RAILWAY_SUPABASE.md](DEPLOY_RAILWAY_SUPABASE.md) y [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md) antes de cambiar variables o dominios.
 
-El flujo WSSV está completo y habilitado para demostraciones operativas: captura,
-inferencia local, resultado, edición manual, cola offline, sincronización y trazabilidad
-de la versión del modelo. Se registra como cribado no validado y no como diagnóstico.
+## Documentacion
 
-Para una futura operación científica o comercial quedan pendientes la revisión del
-dataset y sus particiones, métricas de sensibilidad/especificidad, cohorte externa,
-paridad en teléfonos reales y revisión de la licencia declarada por el artefacto.
-El cribado visual de metabisulfito tampoco sustituye un análisis químico.
-
-## Documentos relacionados
-
-- `DEPLOY_RAILWAY_SUPABASE.md` — despliegue del backend
-- `DEPLOY_VERCEL.md` — despliegue del dashboard
-- `PLAN_MAESTRO.md` — hoja de ruta aspiracional (herramientas y arquitectura pueden estar obsoletas)
-- `AGENTS.md` — guía para agentes de IA sobre el repositorio
+- [Estado de implementacion](ESTADO_IMPLEMENTACION.md)
+- [Plan maestro y hoja de ruta](PLAN_MAESTRO.md)
+- [Indice tecnico](docs/README.md)
+- [Gobernanza regulatoria](docs/REGULATORY_GOVERNANCE.md)
+- [Laboratorio sandbox](docs/LABORATORY_SANDBOX.md)
+- [ML y modelo integrado](ml/README.md)
+- [Kit audiovisual](marketing/higgsfield/README.md)

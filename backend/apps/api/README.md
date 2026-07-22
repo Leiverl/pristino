@@ -1,101 +1,120 @@
-# @pristino/api
+# API de Pristino
 
-API REST NestJS para Pristino. Procesa autenticación JWT, CRUD de lotes e inspecciones, semáforo de mercados, reportes inmutables, anclaje blockchain y webhook de laboratorio.
+API REST de NestJS 11 para autenticación, operación multiempresa, lotes, inspecciones, evidencia, reglas de mercado, reportes inmutables y anclajes verificables.
+
+## Responsabilidades
+
+- Autenticar usuarios y validar la sesión persistida en cada solicitud.
+- Aplicar roles y aislamiento por empresa en los servicios.
+- Recibir fotografías y documentos en storage privado.
+- Registrar cribado sanitario, confirmaciones manuales y resultados firmados de laboratorio.
+- Calcular el semáforo conservador por mercado.
+- Crear reportes PDF con snapshot, hashes, QR y supersesión.
+- Anclar la relación `sha256(snapshotHash + ":" + pdfHash)` mediante PoESig o Polygon.
+
+Todos los controladores requieren JWT salvo los handlers marcados con `@Public()`.
 
 ## Requisitos
 
-- Node 24, npm 11
-- PostgreSQL 15+ (Supabase)
-- Cloudinary (storage de fotos y PDFs) o Supabase Storage como fallback
+- Node.js 24 y npm 11.
+- PostgreSQL compatible con las migraciones de `@pristino/prisma`.
+- Cloudinary o Supabase Storage para archivos privados.
 
-## Variables de entorno
+Instala y genera Prisma desde la raíz:
 
-Ver `.env.example` en la raíz del repositorio. Variables principales:
+```bash
+npm ci
+npm run prisma:generate
+```
 
-| Variable                    | Descripción                                               |
-| --------------------------- | --------------------------------------------------------- |
-| `DATABASE_URL`              | PostgreSQL con pooler (PgBouncer)                         |
-| `DIRECT_URL`                | PostgreSQL sin pooler (migraciones)                       |
-| `JWT_SECRET`                | Firma de access token (>= 32 caracteres)                  |
-| `JWT_REFRESH_SECRET`        | Firma de refresh token (>= 32 caracteres)                 |
-| `CORS_ORIGINS`              | Orígenes permitidos separados por coma                    |
-| `PUBLIC_REPORT_BASE_URL`    | Base URL del visor público de reportes                    |
-| `CLOUDINARY_CLOUD_NAME`     | Cloud name de Cloudinary                                  |
-| `CLOUDINARY_API_KEY`        | API Key de Cloudinary                                     |
-| `CLOUDINARY_API_SECRET`     | API Secret de Cloudinary                                  |
-| `SUPABASE_URL`              | URL del proyecto Supabase (fallback si no hay Cloudinary) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service role key de Supabase (fallback)                   |
-| `SUPABASE_STORAGE_BUCKET`   | Bucket de Storage (fallback)                              |
-| `LAB_WEBHOOK_SECRET`        | Secreto HMAC para webhook de laboratorio                  |
-| `BOOTSTRAP_SECRET`          | Secreto para registro del primer admin                    |
-| `BLOCKCHAIN_METHOD`         | `POESIG` o `POLYGON`                                      |
+## Configuración
+
+La referencia completa está en [`.env.example`](../../../.env.example). En producción son obligatorias:
+
+| Variable | Uso |
+| --- | --- |
+| `DATABASE_URL` | Conexión PostgreSQL de ejecución. |
+| `JWT_SECRET` | Firma de access tokens; mínimo 32 caracteres. |
+| `JWT_REFRESH_SECRET` | Firma de refresh tokens; mínimo 32 caracteres. |
+| `CORS_ORIGINS` | Orígenes web permitidos, separados por comas. |
+| `PUBLIC_REPORT_BASE_URL` | Base única del visor, sin hash final. |
+
+También debe configurarse un proveedor completo de storage:
+
+- Cloudinary: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET`.
+- Supabase: `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`; `SUPABASE_STORAGE_BUCKET` es opcional y usa `pristino-files` por defecto.
+
+Y un método de anclaje:
+
+- `BLOCKCHAIN_METHOD=POESIG`: requiere `POESIG_PRIVATE_KEY_BASE64` y `POESIG_PUBLIC_KEY_BASE64`.
+- `BLOCKCHAIN_METHOD=POLYGON`: requiere `POLYGON_RPC_URL` y `POLYGON_PRIVATE_KEY`; `POLYGON_EXPLORER_URL` es opcional.
+
+Variables adicionales:
+
+| Variable | Comportamiento |
+| --- | --- |
+| `API_PORT` o `PORT` | Puerto; valor local predeterminado `3001`. |
+| `DIRECT_URL` | Conexión directa usada por migraciones, no por el proceso normal. |
+| `BOOTSTRAP_SECRET` | Autoriza únicamente la creación del primer administrador. |
+| `LAB_WEBHOOK_SECRET` | Activa el webhook HMAC real; si existe debe tener 32 caracteres o más. |
+| `LAB_ALLOWED_ACCREDITATIONS` | Lista `organismo:número` permitida para laboratorios reales. |
+| `SWAGGER_ENABLED` | Swagger solo se desactiva con la cadena exacta `false`. |
+
+El sandbox de laboratorio no necesita claves ni variables de laboratorio. Si `LAB_ALLOWED_ACCREDITATIONS` no está definida en producción, ningún laboratorio real queda autorizado.
+
+`ConfigModule` carga `.env` según el directorio desde el que inicia el proceso. Para evitar configuraciones ambiguas, exporta las variables o coloca un `.env` ignorado dentro de este paquete al ejecutarlo directamente.
 
 ## Desarrollo
 
+Desde la raíz:
+
 ```bash
-# Desde la raíz del monorepo
 npm run dev:api
-
-# O directamente
-npm run start:dev
 ```
 
-El servidor arranca en `http://localhost:3001`.
+El API queda en `http://localhost:3001` y Swagger, cuando está habilitado, en `/docs`.
 
-## Pruebas
+## Rutas principales
+
+| Método | Ruta | Acceso |
+| --- | --- | --- |
+| `POST` | `/auth/register` | Público; el primer admin requiere `x-bootstrap-secret`. |
+| `POST` | `/auth/login`, `/auth/refresh`, `/auth/logout` | Público con límites de frecuencia donde corresponde. |
+| `GET` | `/auth/me` | Autenticado. |
+| `GET/POST/PATCH` | `/companies`, `/users`, `/lots` | Según rol y empresa. |
+| `GET/POST` | `/inspections` | Según rol; usa `clientRequestId` idempotente. |
+| `POST` | `/lots/:lotId/photos/upload` | Carga privada autenticada. |
+| `GET` | `/lots/:lotId/trace` | Trazabilidad del lote. |
+| `GET` | `/lots/:lotId/market-status` | Semáforo por mercado. |
+| `GET/PATCH/POST` | `/market-rules/...` | Consulta, revisión, aprobación y revocación. |
+| `POST` | `/lots/:lotId/report` | Genera un snapshot inmutable. |
+| `GET` | `/reports/:id` | Reporte autenticado y URL firmada temporal. |
+| `GET` | `/public/reports/:hash` | Verificación pública por hash. |
+| `POST` | `/reports/:reportId/anchor` | Anclaje de hashes. |
+| `POST` | `/webhooks/lab-result` | Resultado real firmado sobre los bytes originales. |
+| `POST` | `/webhooks/lab-result/sandbox/:inspectionId/simulate` | Simulación interna autenticada. |
+| `GET` | `/health` | Salud de API y base. |
+
+## Confianza de evidencia
+
+- El cliente puede enviar evidencia `MANUAL` o `MODEL_UNVALIDATED`, nunca autodeclarar `MODEL_VALIDATED`.
+- Una confirmación `UNVERIFIED_MANUAL` no sustituye el cribado como evidencia analítica confiable.
+- Solo un resultado `SIGNED_WEBHOOK`, con firma, acreditación y alcance válidos, se considera evidencia de laboratorio confiable.
+- El color verde requiere evidencia suficiente y una regla regulatoria aprobada, verificada y vigente.
+- Un reporte emitido no se edita: la evidencia nueva genera un reporte que supersede al anterior.
+
+Consulta [gobernanza regulatoria](../../../docs/REGULATORY_GOVERNANCE.md) y [laboratorio sandbox](../../../docs/LABORATORY_SANDBOX.md).
+
+## Verificación
 
 ```bash
-# Unitarias
+npm run typecheck --workspace @pristino/api
 npm test --workspace @pristino/api
-
-# Prueba específica
-npm test --workspace @pristino/api -- --runTestsByPath src/semaphore/semaphore.service.spec.ts
+npm run build --workspace @pristino/api
 ```
 
-Las pruebas unitarias simulan dependencias. Las E2E requieren base migrada.
+Las pruebas unitarias usan dobles y no requieren servicios reales. Las E2E sí necesitan una base migrada. El smoke productivo crea datos y objetos reales; ejecútalo únicamente bajo el procedimiento de [despliegue](../../../DEPLOY_RAILWAY_SUPABASE.md).
 
-## Endpoints principales
+## Railway
 
-| Método   | Ruta                    | Acceso                         |
-| -------- | ----------------------- | ------------------------------ |
-| POST     | `/auth/login`           | Público                        |
-| POST     | `/auth/refresh`         | Público                        |
-| POST     | `/auth/logout`          | Autenticado                    |
-| GET      | `/auth/me`              | Autenticado                    |
-| POST     | `/auth/bootstrap`       | `x-bootstrap-secret`           |
-| GET/POST | `/lots`                 | Autenticado                    |
-| GET      | `/lots/:id/trace`       | Autenticado                    |
-| POST     | `/inspections`          | Autenticado (ADMIN/SUPERVISOR) |
-| POST     | `/lots/:id/report`      | Autenticado (ADMIN/SUPERVISOR) |
-| GET      | `/reports/:id`          | Autenticado                    |
-| POST     | `/reports/:id/anchor`   | Autenticado (ADMIN/SUPERVISOR) |
-| GET      | `/public/reports/:hash` | Público                        |
-| POST     | `/lab/webhook`          | Webhook firmado                |
-| GET      | `/health`               | Público                        |
-
-## Producción
-
-Desplegado en Railway vía `/railway.json`. El predeploy ejecuta migraciones automáticamente.
-
-Swagger desactivado por defecto en producción (variable `SWAGGER_ENABLED=false`).
-
-`PUBLIC_REPORT_BASE_URL` acepta una sola URL y debe quedar exactamente como
-`https://pristino-dashboard.vercel.app/public/report`. Solo `CORS_ORIGINS`
-acepta varias URLs separadas por comas.
-
-### Cloudinary en Railway
-
-La carga se firma en el API con el SDK de Cloudinary; no usa ni necesita un
-`upload preset`. Las tres variables deben pertenecer al mismo Product
-Environment de Cloudinary y no deben incluir comillas:
-
-```dotenv
-CLOUDINARY_CLOUD_NAME=nombre-del-entorno
-CLOUDINARY_API_KEY=clave-numerica
-CLOUDINARY_API_SECRET=secreto-del-api
-```
-
-Tras cambiar una variable hay que volver a desplegar el servicio API. Si una
-carga falla, la respuesta distingue credenciales rechazadas, archivo invalido
-y limite temporal. Railway recibe el detalle tecnico bajo el contexto
-`StorageService`, con API key y secret redactados.
+El servicio API usa [`railway.json`](../../../railway.json). El predeploy aplica las migraciones antes del arranque; por eso Railway también necesita `DIRECT_URL`. No reutilices esta configuración para el worker.

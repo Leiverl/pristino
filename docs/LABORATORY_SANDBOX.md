@@ -1,28 +1,57 @@
 # Laboratorio sandbox
 
-El sandbox interno reproduce un expediente de laboratorio completo con
-identificacion ficticia, muestras, metodos, cronologia, limites analiticos,
-hash SHA-256 del certificado y trazabilidad inmutable.
+El sandbox reproduce el contrato operativo de un laboratorio sin depender de claves, webhooks ni proveedores externos. Sirve para presentar el negocio y probar el expediente completo con datos ficticios realistas.
 
-No requiere variables, secretos ni servicios externos. Un usuario `ADMIN` o
-`SUPERVISOR` abre **Evidencia** en el dashboard y pulsa **Generar resultado
-ficticio** sobre una inspeccion sin evidencia estructurada.
+## Acceso
 
-El API autentica al usuario, verifica que pueda acceder a la empresa de la
-inspeccion y genera valores ficticios realistas para metabisulfito y WSSV. La
-evidencia queda almacenada con `environment=SANDBOX` y referencias que indican
-expresamente que no esta acreditada.
+- Roles permitidos: `ADMIN` y `SUPERVISOR`.
+- Dashboard: seccion **Evidencia**, accion **Generar resultado ficticio**.
+- API: `POST /webhooks/lab-result/sandbox/:inspectionId/simulate`.
+- Requiere autenticacion normal, pero no variables de laboratorio.
 
-Aunque el expediente sea tecnicamente completo, nunca se considera evidencia
-analitica productiva, no puede habilitar GREEN y se muestra como **SANDBOX
-FICTICIO - no certificable** en dashboard, mobile, reportes y visor publico.
-La evidencia es inmutable; una inspeccion usada para simulacion debe tratarse
-como descartable.
+## Datos generados
 
-## Integracion productiva futura
+El API crea un expediente estructurado con:
 
-El laboratorio real usara `POST /webhooks/lab-result`, firma HMAC sobre los
-bytes exactos de `<timestamp>.<nonce>.<raw-json-body>` y presentara una
-acreditacion incluida en `LAB_ALLOWED_ACCREDITATIONS`. Hasta configurar
-`LAB_WEBHOOK_SECRET` y la lista de acreditaciones, ese canal permanece cerrado
-sin impedir el arranque ni el uso del sandbox interno.
+- `environment=SANDBOX`.
+- Laboratorio y acreditacion identificados como ficticios/no acreditados.
+- Certificado, fecha y hash SHA-256.
+- Muestra, parte analizada, recoleccion y recepcion.
+- Metodo, codigo, version y fecha de analisis.
+- Metabisulfito con valor, unidad, base, LOD, LOQ e incertidumbre.
+- WSSV con resultado, muestra, gen objetivo y metodo qPCR ficticio.
+
+Los valores opcionales enviados por el usuario permiten controlar la demostracion; si se omiten, el servicio usa valores ficticios predeterminados.
+
+## Limites obligatorios
+
+- Nunca se transforma en `SIGNED_WEBHOOK`.
+- Nunca se considera laboratorio acreditado.
+- Nunca habilita GREEN.
+- Nunca debe mezclarse con una inspeccion real.
+- Dashboard, mobile, PDF y visor publico deben mostrar `SANDBOX` y `FICTICIO`.
+- La evidencia creada es inmutable; usa inspecciones DEMO descartables.
+
+## Prueba recomendada
+
+1. Crea o selecciona un lote DEMO.
+2. Registra una inspeccion.
+3. Genera el resultado ficticio desde Evidencia.
+4. Comprueba ambos analitos en dashboard y mobile.
+5. Recalcula el semaforo y confirma que no produce GREEN por el sandbox.
+6. Genera un reporte nuevo.
+7. Revisa la etiqueta ficticia en PDF y visor publico.
+8. Conserva el lote como DEMO o eliminalo segun la politica del entorno.
+
+## Diferencia con el laboratorio real
+
+| Aspecto | Sandbox | Produccion futura |
+| --- | --- | --- |
+| Endpoint | Autenticado interno | `POST /webhooks/lab-result` publico firmado |
+| Firma HMAC | No | Si |
+| Acreditacion permitida | Ficticia | Debe coincidir con allowlist |
+| Evidencia confiable | No | Si, si todo el expediente valida |
+| Puede apoyar GREEN | No | Si, junto con regla aprobada |
+| Uso | Demo y QA | Operacion contractual |
+
+Consulta [RAILWAY_REGULATORY_LAB_DEPLOY.md](RAILWAY_REGULATORY_LAB_DEPLOY.md) antes de habilitar el canal real.

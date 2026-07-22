@@ -1,32 +1,48 @@
-# @pristino/worker
+# Worker de Pristino
 
-Proceso de mantenimiento NestJS independiente para Pristino. No es un hilo en segundo plano del API, sino un servicio separado que elimina sesiones vencidas al iniciar y cada hora.
-
-## Requisitos
-
-- Node 24, npm 11
-- PostgreSQL 15+
-- Misma base que `@pristino/api`
-
-## Variables de entorno
-
-Requiere las mismas variables de base de datos que el API: `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, etc.
-
-## Desarrollo
-
-```bash
-# Desde la raíz del monorepo
-npm run dev:worker
-```
+Servicio NestJS 11 independiente que mantiene las sesiones de autenticación. No es un hilo interno del API y debe desplegarse como un servicio Railway separado.
 
 ## Comportamiento
 
-1. Al iniciar, elimina todas las sesiones cuya fecha de expiración ya pasó.
-2. Programa una tarea recurrente cada hora para seguir limpiando sesiones vencidas.
-3. Sirve un endpoint `/health` que consulta `AuthSession`.
+- Ejecuta una limpieza al iniciar; si falla, el proceso no queda operativo.
+- Repite la limpieza cada hora.
+- Elimina sesiones vencidas.
+- Elimina sesiones revocadas hace más de 30 días.
+- Expone `/health` con estado de base y última ejecución.
 
-## Producción
+## Configuración
 
-Desplegado en Railway vía `/railway-worker.json` (config path explícito para evitar que Railway use la configuración del API).
+Solo requiere conexión a la misma base migrada que usa el API:
 
-El worker NO ejecuta migraciones. Las tablas deben existir antes de su arranque.
+```dotenv
+DATABASE_URL=postgresql://...
+WORKER_PORT=3002
+```
+
+Railway define `PORT`; `WORKER_PORT` es el fallback local. El worker no necesita JWT, storage, laboratorio, blockchain ni `DIRECT_URL` durante la ejecución.
+
+## Desarrollo
+
+Después de instalar y generar Prisma desde la raíz:
+
+```bash
+npm run dev:worker
+```
+
+Advertencia: el arranque modifica datos al limpiar sesiones. Usa una base de desarrollo, no una base compartida accidentalmente.
+
+## Verificación
+
+```bash
+npm run typecheck --workspace @pristino/worker
+npm test --workspace @pristino/worker
+npm run build --workspace @pristino/worker
+```
+
+La prueba unitaria de `MaintenanceService` es la verificación rutinaria. La suite E2E heredada no representa correctamente el arranque actual y no debe usarse como señal principal.
+
+## Railway
+
+Configura el servicio con la ruta explícita [`railway-worker.json`](../../../railway-worker.json). Si Railway usa por error `railway.json`, desplegará el API en lugar del worker.
+
+El worker no ejecuta migraciones: el predeploy del API debe terminarlas primero. Mantén una sola réplica mientras no exista coordinación distribuida para la limpieza.

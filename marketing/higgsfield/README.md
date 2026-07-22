@@ -21,13 +21,25 @@ No es necesario contratar un plan ni registrar un metodo de pago para usar estos
 - `assets/pristino-key-visual-16x9.png`: imagen maestra 2K generada en Higgsfield.
 - `assets/pristino-public-report.png`: captura real del visor publico con datos DEMO.
 
-Para regenerar imagenes y videos localmente:
+## Regeneracion local
+
+Requisitos:
+
+- Node.js con el paquete `sharp` disponible para `render-assets.cjs`.
+- FFmpeg accesible como `ffmpeg` desde PowerShell.
+- Los archivos fuente dentro de `assets/`, incluida la imagen maestra.
+
+Desde la raiz del repositorio, configura `NODE_PATH` con la carpeta `node_modules`
+que contiene `sharp` y ejecuta:
 
 ```powershell
-$env:NODE_PATH="C:\Users\leive\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules"
+$env:NODE_PATH="RUTA\AL\NODE_MODULES"
 node marketing\higgsfield\render-assets.cjs
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File marketing\higgsfield\render-video.ps1
 ```
+
+`render-assets.cjs` actualiza la infografia PNG y el poster vertical.
+`render-video.ps1` vuelve a producir ambos MP4 y usa los subtitulos incluidos.
 
 ## Alcance de confianza
 

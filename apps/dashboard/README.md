@@ -1,40 +1,69 @@
-# @pristino/dashboard
+# Dashboard de Pristino
 
-Panel de operaciones de Pristino. Construido con Next.js 16 App Router. Administración de empresas, lotes, usuarios, inspecciones, reglas de mercado, reportes y trazabilidad con anclaje blockchain.
+Aplicación Next.js 16 con App Router para operación multiempresa, trazabilidad, evidencia, mercados y administración.
 
-## Requisitos
+## Funciones
 
-- Node 24, npm 11
-- API de Pristino desplegada y accesible
+- Inicio y cierre de sesión con renovación de tokens.
+- Resumen operacional y selección de lote activo.
+- Creación y consulta de lotes, inspecciones, fotografías y trazabilidad.
+- Revisión de evidencia sanitaria y de laboratorio.
+- Consulta, edición, aprobación y revocación de reglas de mercado según rol.
+- Generación, supersesión, descarga y anclaje de reportes.
+- Gestión de empresas y usuarios para administradores.
+- Visor público multidioma en `/public/report/[hash]`.
 
-## Variables de entorno
+Las secciones autenticadas son `Resumen`, `Lotes`, `Evidencia`, `Mercados` y `Administración`; la última solo aparece para `ADMIN`.
 
-| Variable | Descripción |
-|---|---|
-| `NEXT_PUBLIC_API_URL` | URL base del API (ej. `https://pristino-production.up.railway.app`) |
+## Configuración
+
+`NEXT_PUBLIC_API_URL` es obligatoria en compilación y debe ser la URL base del API, sin ruta final:
+
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:3001
+```
+
+No existe fallback automático a producción. Una compilación sin esta variable muestra un error de configuración y no permite iniciar sesión.
 
 ## Desarrollo
+
+Desde la raíz del repositorio:
 
 ```bash
 npm run dev:dashboard
 ```
 
-Abre `http://localhost:3000`. El API debe estar corriendo (puerto 3001 por defecto).
+Abre `http://localhost:3000`. Para escrituras locales, comprueba que el API correspondiente permita ese origen en `CORS_ORIGINS`.
 
-## Producción
+## Verificación
 
-Desplegado en Vercel. `NEXT_PUBLIC_API_URL` debe apuntar al API Railway. Si no se define, el dashboard usa el API de producción como fallback.
+```bash
+npm run lint --workspace @pristino/dashboard
+npm run typecheck --workspace @pristino/dashboard
+npm run build --workspace @pristino/dashboard
+```
 
-Secciones disponibles: Resumen, Lotes, Evidencia, Mercados, Administración (solo ADMIN).
+Este workspace no tiene actualmente una suite automatizada de pruebas. Verifica manualmente login, carga de datos, generación de reporte y visor público después de cada despliegue.
 
 ## Visor público
 
-`/public/report/[hash]` renderiza reportes inmutables con soporte multiidioma (es, en, ja, zh). Los datos se obtienen del API mediante `GET /public/reports/:hash`.
+La ruta `/public/report/[hash]` obtiene el snapshot mediante `GET /public/reports/:hash`. La URL pública del QR la construye el API usando `PUBLIC_REPORT_BASE_URL`; por tanto, esta variable debe ser:
 
-## Estructura
+```dotenv
+PUBLIC_REPORT_BASE_URL=https://pristino-dashboard.vercel.app/public/report
+```
 
-- `src/app/page.tsx` — página principal
-- `src/app/login/page.tsx` — página de login
-- `src/app/public/report/[hash]/page.tsx` — visor público de reportes
-- `src/components/dashboard-shell.tsx` — componente principal: login, CRUD, trazabilidad, reportes, mercado
-- `src/lib/api-config.ts` — resuelve `NEXT_PUBLIC_API_URL`
+Los archivos privados se abren mediante URLs firmadas temporales proporcionadas por el API. Nunca se debe almacenar una URL firmada dentro del reporte.
+
+## Vercel
+
+- Root Directory: `apps/dashboard`.
+- Variable: `NEXT_PUBLIC_API_URL=https://pristino-production.up.railway.app`.
+- El dominio final debe estar incluido en `CORS_ORIGINS` del API.
+- Si cambia el dominio, actualiza también `PUBLIC_REPORT_BASE_URL` y vuelve a desplegar API y dashboard.
+
+Consulta la [guía de Vercel](../../DEPLOY_VERCEL.md).
+
+## Seguridad del cliente
+
+El dashboard conserva tokens en `localStorage`; evita usarlo en dispositivos compartidos y cierra sesión al terminar. La autorización definitiva siempre la vuelve a evaluar el API contra la sesión, usuario, rol y empresa vigentes en PostgreSQL.
