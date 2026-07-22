@@ -289,6 +289,15 @@ export class InspectionsService {
       );
     }
 
+    // The database validates signed evidence against its own clock. Use a
+    // small safety margin so independently hosted API and database clocks do
+    // not reject an otherwise valid immutable laboratory result.
+    const labConfirmedAt = labConfirmed
+      ? context.source === LabResultSource.SIGNED_WEBHOOK
+        ? new Date(Date.now() - 5_000)
+        : new Date()
+      : null;
+
     const updated = await tx.inspection.update({
       where: { id },
       data: {
@@ -296,7 +305,7 @@ export class InspectionsService {
         labMetabisulfite: dto.labMetabisulfite,
         labWssvResult: dto.labWssvResult,
         labReportRef: dto.labReportRef,
-        labConfirmedAt: labConfirmed ? new Date() : null,
+        labConfirmedAt,
         labResultSource: labConfirmed ? context.source : null,
         labWebhookEventId:
           labConfirmed && context.source === LabResultSource.SIGNED_WEBHOOK

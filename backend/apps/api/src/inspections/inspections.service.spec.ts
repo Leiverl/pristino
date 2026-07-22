@@ -193,6 +193,10 @@ describe('InspectionsService provenance', () => {
       labResultSource: LabResultSource.SIGNED_WEBHOOK,
       labVerifiedById: null,
     });
+    expect(updateInput.data.labConfirmedAt).toEqual(expect.any(Date));
+    expect((updateInput.data.labConfirmedAt as Date).getTime()).toBeLessThanOrEqual(
+      Date.now() - 4_000,
+    );
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
