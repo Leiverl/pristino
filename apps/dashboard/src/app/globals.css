@@ -611,6 +611,81 @@ select {
 
 /* --- Messages --- */
 
+.dashboard-toast {
+  position: fixed;
+  z-index: 100;
+  top: 1rem;
+  right: 1rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 0.75rem 0.8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 1rem 2.5rem rgb(16 43 35 / 18%);
+  color: var(--text-primary);
+  background: var(--card-bg);
+  animation: toast-enter 220ms ease-out;
+}
+
+.dashboard-toast__marker {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--green);
+}
+
+.dashboard-toast--error .dashboard-toast__marker {
+  background: var(--red);
+}
+
+.dashboard-toast p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.dashboard-toast button {
+  min-height: 2rem;
+  padding: 0.3rem 0.45rem;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dashboard-toast button:hover,
+.dashboard-toast button:focus-visible {
+  color: var(--text-primary);
+  background: var(--page-bg);
+}
+
+.dashboard-toast--success {
+  border-color: color-mix(in srgb, var(--green) 52%, var(--border));
+}
+
+.dashboard-toast--error {
+  border-color: color-mix(in srgb, var(--red) 52%, var(--border));
+}
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .message-stack {
   display: grid;
   gap: 0.4rem;
@@ -1975,6 +2050,12 @@ body,
 }
 
 @media (max-width: 420px) {
+  .dashboard-toast {
+    top: 0.65rem;
+    right: 0.65rem;
+    width: calc(100vw - 1.3rem);
+  }
+
   .brand__descriptor {
     display: none;
   }

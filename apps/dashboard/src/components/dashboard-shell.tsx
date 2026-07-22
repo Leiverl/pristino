@@ -255,6 +255,12 @@ export function DashboardShell() {
     return () => clearTimeout(timer);
   }, [success]);
 
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(timer);
+  }, [error]);
+
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [companyForm, setCompanyForm] = useState({ name: '', taxId: '', country: 'EC' });
   const [lotForm, setLotForm] = useState(defaultLotForm);
@@ -742,6 +748,10 @@ export function DashboardShell() {
   if (!token) {
     return (
       <main className="app-frame auth-frame">
+        <DashboardToast error={error} success={success} onDismiss={() => {
+          setError(null);
+          setSuccess(null);
+        }} />
         <div className="shell auth-layout">
           <section className="auth-copy">
             <Brand linked={false} />
@@ -794,8 +804,6 @@ export function DashboardShell() {
                 </button>
               </fieldset>
             </form>
-
-            <StatusMessage error={error} success={success} />
           </section>
         </div>
       </main>
@@ -821,6 +829,10 @@ export function DashboardShell() {
   return (
     <div className="app-frame">
       <a className="skip-link" href="#contenido">Ir al contenido</a>
+      <DashboardToast error={error} success={success} onDismiss={() => {
+        setError(null);
+        setSuccess(null);
+      }} />
       <header className="manifest-header">
         <div className="shell manifest-header__inner">
           <Brand />
@@ -860,8 +872,6 @@ export function DashboardShell() {
       </header>
 
       <main id="contenido" className="shell dashboard-main" aria-busy={isPending}>
-        <StatusMessage error={error} success={success} />
-
         <div className="tab-content">
           {activeTab === 'resumen' ? (
             <div className="tab-panel" id="panel-resumen" role="tabpanel" aria-label="Resumen">
@@ -2042,6 +2052,30 @@ function withLaboratoryEvidence(trace: LotTrace, inspections: Inspection[]): Lot
         inspection.laboratoryEvidence ?? evidenceByInspection.get(inspection.id) ?? null,
     })),
   };
+}
+
+function DashboardToast({
+  error,
+  success,
+  onDismiss,
+}: {
+  error: string | null;
+  success: string | null;
+  onDismiss: () => void;
+}) {
+  const message = error ?? success;
+  if (!message) return null;
+
+  const isError = Boolean(error);
+  return (
+    <div className={`dashboard-toast ${isError ? 'dashboard-toast--error' : 'dashboard-toast--success'}`} role={isError ? 'alert' : 'status'} aria-live="polite">
+      <span className="dashboard-toast__marker" aria-hidden="true" />
+      <p>{message}</p>
+      <button type="button" onClick={onDismiss} aria-label="Cerrar notificacion">
+        Cerrar
+      </button>
+    </div>
+  );
 }
 
 function regulatoryApprovalExpiresAt(approvedAt: string) {
