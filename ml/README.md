@@ -8,18 +8,18 @@ La aplicación móvil incluye un artefacto WSSV para demostrar el flujo completo
 
 | Campo | Valor |
 | --- | --- |
-| Archivo | `apps/mobile/assets/models/wssv-yolo11n-512-fp32.tflite` |
-| Versión | `wssv-yolo11n-512-fp32-2026-07-20` |
-| Arquitectura | Ultralytics YOLO11n, detección |
-| Entrada | `float32`, NCHW `1x3x512x512` |
-| Salida | `1x7x5376` |
-| Clases | `BG`, `Healthy`, `WSSV` |
-| SHA-256 | `776e8b0f11be253d3b0491b0caf510f6ef603faee0cb785441bd2e0728d30f66` |
+| Archivo | `apps/mobile/assets/models/wssv-yolo11n-cls-224-fp32.tflite` |
+| Version | `wssv-yolo11n-cls-224-fp32-2026-07-22` |
+| Arquitectura | Ultralytics YOLO11n-cls, clasificacion binaria |
+| Entrada | `float32`, NHWC `1x224x224x3` |
+| Salida | `1x2`, probabilidades `Healthy`, `WSSV` |
+| Clases | `Healthy`, `WSSV` |
+| SHA-256 | `85ef0dc5144a0dfb4f680b41f555479c27e28948355e7a7a22278760ff6c7598` |
 | Estado de confianza | `validated: false`, enviado como `MODEL_UNVALIDATED` |
 
-La app implementa carga nativa, preparación de imagen, inferencia, posprocesamiento YOLO11, NMS, resultado inconcluso, fallback manual, persistencia offline y envío al API. Expo Go no incluye el runtime TFLite; la prueba requiere el APK nativo.
+La app implementa carga nativa, preparacion de imagen, inferencia, lectura de probabilidades, resultado inconcluso, fallback manual, persistencia offline y envio al API. El modelo no localiza ni cuenta lesiones: ese dato permanece como una observacion manual. Expo Go no incluye el runtime TFLite; la prueba requiere el APK nativo.
 
-Faltan pesos fuente, manifiesto de entrenamiento, fingerprint verificable del dataset, métricas reproducibles, cohorte externa PCR, validación de paridad y aprobación científica. La metadata embebida declara AGPL-3.0 y debe revisarse antes de distribución comercial.
+El checkpoint recibido se convirtio y comparo contra TFLite con una entrada determinista; la diferencia maxima fue `4.17e-7`. Aun faltan el manifiesto de entrenamiento, fingerprint verificable del dataset, metricas reproducibles, cohorte externa PCR, validacion en dispositivo y aprobacion cientifica. La licencia embebida no fue declarada en el checkpoint recibido y debe verificarse antes de distribucion comercial.
 
 ## Pipeline WSSV
 

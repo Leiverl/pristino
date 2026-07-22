@@ -31,7 +31,7 @@ Estas cuentas pertenecen exclusivamente al entorno DEMO. Deben eliminarse o rota
 - Cinco secciones: Resumen, Inspeccion, Sanidad, Expediente y Perfil.
 - Captura con camara, persistencia local y sincronizacion con identificadores idempotentes.
 - Cola SQLite aislada por usuario, empresa y origen del API.
-- Inferencia WSSV on-device con YOLO11n TFLite, preprocesamiento `512x512` y NMS.
+- Inferencia WSSV on-device con YOLO11n-cls TFLite, clasificacion binaria `224x224` y probabilidades locales.
 - Resultado editable y fallback manual cuando el runtime o la prediccion no estan disponibles.
 - Procedencia `MODEL_UNVALIDATED`; nunca se registra como modelo cientificamente validado.
 - Notificaciones temporales, estados de carga y diseno responsivo para Android y web de desarrollo.

@@ -896,7 +896,7 @@ function PristinoApp() {
               wssvAssessed: true,
               wssvDetected: detected,
               wssvConfidence: formatInferenceConfidence(confidence),
-              wssvLesionCount: String(analysis.lesionCount ?? 0),
+              wssvLesionCount: '',
               wssvProvenance: 'MODEL_UNVALIDATED',
               wssvModelVersion: analysis.modelVersion,
             }));
@@ -1709,7 +1709,7 @@ function PristinoApp() {
                                   <FormField
                                     label={
                                       inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
-                                        ? 'Detecciones candidatas'
+                                        ? 'Lesiones observadas (opcional)'
                                         : 'Lesiones observadas'
                                     }
                                     value={inspectionForm.wssvLesionCount}
@@ -1785,12 +1785,12 @@ function PristinoApp() {
                               ],
                               [
                                 inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
-                                  ? 'Detecciones candidatas'
+                                  ? 'Lesiones (si se registraron)'
                                   : 'Lesiones',
                                 inspectionForm.wssvAssessed === null
                                   ? 'SIN DECLARAR'
                                   : inspectionForm.wssvAssessed
-                                    ? inspectionForm.wssvLesionCount
+                                    ? inspectionForm.wssvLesionCount || 'NO REGISTRADAS'
                                     : 'NO EVALUADAS',
                               ],
                             ]}
@@ -3235,11 +3235,11 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
         <View style={styles.mlPanelHeader}>
           <ActivityIndicator color={colors.coral} accessibilityLabel="Analizando WSSV" />
           <View style={styles.mlPanelCopy}>
-            <Text style={styles.mlPanelCode}>YOLO11N / ANÁLISIS LOCAL</Text>
+            <Text style={styles.mlPanelCode}>YOLO11N-CLS / ANÁLISIS LOCAL</Text>
             <Text style={styles.mlPanelTitle}>Procesando la muestra</Text>
           </View>
         </View>
-        <Text style={styles.mlPanelText}>Preparando la imagen y evaluando candidatos WSSV.</Text>
+        <Text style={styles.mlPanelText}>Preparando la imagen y clasificando el cribado WSSV.</Text>
       </View>
     );
   }
@@ -3261,7 +3261,7 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
       <View style={styles.mlPanelHeader}>
         <View style={[styles.mlSignal, { backgroundColor: presentation.color }]} />
         <View style={styles.mlPanelCopy}>
-          <Text style={styles.mlPanelCode}>YOLO11N / CRIBADO NO VALIDADO</Text>
+          <Text style={styles.mlPanelCode}>YOLO11N-CLS / CRIBADO NO VALIDADO</Text>
           <Text style={styles.mlPanelTitle} selectable>{presentation.title}</Text>
         </View>
       </View>
@@ -3270,7 +3270,8 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
         <Text style={styles.mlStat} selectable>
           Confianza {result.confidence === null ? '—' : formatPercentage(result.confidence)}
         </Text>
-        <Text style={styles.mlStat} selectable>{result.wssvCandidates} candidatos WSSV</Text>
+        <Text style={styles.mlStat} selectable>Prob. WSSV {formatPercentage(result.classProbabilities.wssv)}</Text>
+        <Text style={styles.mlStat} selectable>Prob. saludable {formatPercentage(result.classProbabilities.healthy)}</Text>
         <Text style={styles.mlStat} selectable>{result.durationMs} ms</Text>
       </View>
     </View>
@@ -3966,15 +3967,15 @@ function getWssvPresentation(result: WssvInferenceResult, colors: ThemeColors) {
   if (result.verdict === 'WSSV_CANDIDATE') {
     return {
       color: colors.trafficRed,
-      title: 'Candidato compatible con WSSV',
-      description: 'El modelo encontró señales visuales candidatas. El resultado no constituye diagnóstico.',
+      title: 'Clasificación compatible con WSSV',
+      description: 'El clasificador asignó mayor probabilidad a WSSV. El resultado no constituye diagnóstico.',
     };
   }
   if (result.verdict === 'HEALTHY_CANDIDATE') {
     return {
       color: colors.trafficGreen,
-      title: 'Muestra candidata saludable',
-      description: 'No se superó el umbral WSSV y el modelo identificó evidencia visual saludable.',
+      title: 'Clasificación visual saludable',
+      description: 'El clasificador asignó mayor probabilidad a Healthy. Esto no confirma ausencia de WSSV.',
     };
   }
   return {
@@ -4062,20 +4063,22 @@ function buildInspectionPayload(
     if (form.wssvDetected === null) {
       throw new Error('Declara explícitamente el resultado de la evaluación visual WSSV.');
     }
-    if (form.wssvConfidence.trim() === '' || form.wssvLesionCount.trim() === '') {
+    if (form.wssvConfidence.trim() === '' || (!usesWssvModel && form.wssvLesionCount.trim() === '')) {
       throw new Error('Completa la confianza y la cantidad de lesiones observadas.');
     }
     const confidence = Number(form.wssvConfidence);
-    const lesionCount = Number(form.wssvLesionCount);
     if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
       throw new Error('La confianza WSSV declarada debe estar entre 0 y 1.');
     }
-    if (!Number.isInteger(lesionCount) || lesionCount < 0) {
-      throw new Error('La cantidad de lesiones debe ser un entero no negativo.');
-    }
     payload.wssvDetected = form.wssvDetected;
     payload.wssvConfidence = confidence;
-    payload.wssvLesionCount = lesionCount;
+    if (form.wssvLesionCount.trim() !== '') {
+      const lesionCount = Number(form.wssvLesionCount);
+      if (!Number.isInteger(lesionCount) || lesionCount < 0) {
+        throw new Error('La cantidad de lesiones debe ser un entero no negativo.');
+      }
+      payload.wssvLesionCount = lesionCount;
+    }
     if (usesWssvModel) {
       if (!form.wssvModelVersion) {
         throw new Error('El resultado WSSV no identifica la versión del modelo utilizado.');

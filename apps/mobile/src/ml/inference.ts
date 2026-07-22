@@ -16,10 +16,8 @@ export type InferenceAvailability = {
   reason: string;
 };
 
-const modelAsset = require('../../assets/models/wssv-yolo11n-512-fp32.tflite');
+const modelAsset = require('../../assets/models/wssv-yolo11n-cls-224-fp32.tflite');
 const imageSize = manifest.wssv.inputShape[2];
-const outputChannels = manifest.wssv.outputShape[1];
-const outputAnchors = manifest.wssv.outputShape[2];
 let modelPromise: Promise<TfliteModel> | null = null;
 
 export function getInferenceAvailability(): InferenceAvailability {
@@ -28,7 +26,7 @@ export function getInferenceAvailability(): InferenceAvailability {
     validated: manifest.wssv.validated,
     modelVersion: manifest.wssv.version,
     reason:
-      'YOLO11n analiza la foto localmente como cribado visual no validado. El resultado requiere confirmación de laboratorio.',
+      'YOLO11n-cls clasifica la foto localmente como cribado visual no validado. El resultado requiere confirmación de laboratorio.',
   };
 }
 
@@ -48,10 +46,8 @@ export async function runWssvInference(photo: CapturedPhoto): Promise<WssvInfere
   }
 
   return postprocessWssvOutput(new Float32Array(outputs[0]), {
-    anchors: outputAnchors,
-    channels: outputChannels,
+    classes: manifest.wssv.classes,
     confidenceThreshold: manifest.wssv.confidenceThreshold,
-    iouThreshold: manifest.wssv.iouThreshold,
     modelVersion: manifest.wssv.version,
     durationMs: Date.now() - startedAt,
   });
@@ -100,14 +96,14 @@ function assertModelContract(model: TfliteModel) {
     input.dataType !== manifest.wssv.inputType ||
     !sameShape(input.shape, manifest.wssv.inputShape)
   ) {
-    throw new Error('El tensor de entrada no coincide con el manifiesto WSSV 512 NCHW FLOAT32.');
+    throw new Error('El tensor de entrada no coincide con el manifiesto WSSV 224 NHWC FLOAT32.');
   }
   if (
     model.outputs.length !== 1 ||
     output.dataType !== manifest.wssv.inputType ||
     !sameShape(output.shape, manifest.wssv.outputShape)
   ) {
-    throw new Error('El tensor de salida no coincide con el manifiesto YOLO11 WSSV.');
+    throw new Error('El tensor de salida no coincide con el manifiesto YOLO11n-cls WSSV.');
   }
 }
 
@@ -135,13 +131,13 @@ async function prepareInput(photo: CapturedPhoto) {
         `La imagen preparada mide ${decoded.width}x${decoded.height}; se esperaba ${imageSize}x${imageSize}.`,
       );
     }
-    return rgbaToNchwFloat32(decoded.data, imageSize, imageSize);
+    return rgbaToNhwcFloat32(decoded.data, imageSize, imageSize);
   } finally {
     if (preparedFile.exists) preparedFile.delete();
   }
 }
 
-function rgbaToNchwFloat32(rgba: Uint8Array, width: number, height: number) {
+function rgbaToNhwcFloat32(rgba: Uint8Array, width: number, height: number) {
   const pixels = width * height;
   if (rgba.length !== pixels * 4) {
     throw new Error('El decodificador JPEG produjo una cantidad de píxeles incompatible.');
@@ -150,9 +146,10 @@ function rgbaToNchwFloat32(rgba: Uint8Array, width: number, height: number) {
   const tensor = new Float32Array(pixels * 3);
   for (let pixel = 0; pixel < pixels; pixel += 1) {
     const rgbaOffset = pixel * 4;
-    tensor[pixel] = rgba[rgbaOffset] / 255;
-    tensor[pixels + pixel] = rgba[rgbaOffset + 1] / 255;
-    tensor[pixels * 2 + pixel] = rgba[rgbaOffset + 2] / 255;
+    const tensorOffset = pixel * 3;
+    tensor[tensorOffset] = rgba[rgbaOffset] / 255;
+    tensor[tensorOffset + 1] = rgba[rgbaOffset + 1] / 255;
+    tensor[tensorOffset + 2] = rgba[rgbaOffset + 2] / 255;
   }
   return tensor;
 }

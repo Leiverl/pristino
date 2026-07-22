@@ -46,7 +46,7 @@ Los errores de JavaScript aparecen en la terminal de Metro y en el depurador. Lo
 
 ## APK nativo y TFLite
 
-El modelo integrado está en `assets/models/wssv-yolo11n-512-fp32.tflite` y su manifiesto en `src/ml/model-manifest.json`. `react-native-fast-tflite` es un módulo nativo:
+El modelo integrado esta en `assets/models/wssv-yolo11n-cls-224-fp32.tflite` y su manifiesto en `src/ml/model-manifest.json`. Es un clasificador visual binario (`Healthy` / `WSSV`) y `react-native-fast-tflite` es un modulo nativo:
 
 - Expo Go no contiene este runtime y solo permite continuar con el flujo manual.
 - La inferencia real del artefacto requiere un APK compilado con EAS o `expo run:android`.
