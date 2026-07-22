@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 
 :root {
+  --font-geist-sans: "Aptos", "Segoe UI", sans-serif;
+  --font-geist-mono: "Cascadia Mono", "Consolas", monospace;
   --harbor-950: #071311;
   --harbor-900: #0a1916;
   --harbor-850: #0e211d;

@@ -18,6 +18,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ApproveMarketRuleDto } from './dto/approve-market-rule.dto';
 import { RevokeMarketRuleApprovalDto } from './dto/revoke-market-rule-approval.dto';
 import { UpdateMarketRuleDto } from './dto/update-market-rule.dto';
+import {
+  regulatoryApprovalExpiresAt,
+  REGULATORY_REVIEW_VALIDITY_DAYS,
+} from './regulatory-approval';
 
 const WSSV_POLICY_NOTE =
   'WSSV is a conservative Pristino biosecurity gate, not a universal food-import maximum.';
@@ -218,9 +222,10 @@ export class MarketRulesService {
       );
     }
 
-    const snapshot = buildRuleSnapshot(rule, sourceUrls);
-    const snapshotHash = sha256(JSON.stringify(snapshot));
     const approvedAt = new Date();
+    const reviewExpiresAt = regulatoryApprovalExpiresAt(approvedAt);
+    const snapshot = buildRuleSnapshot(rule, sourceUrls, reviewExpiresAt);
+    const snapshotHash = sha256(JSON.stringify(snapshot));
 
     return this.prisma.$transaction(async (tx) => {
       await tx.marketRule.update({
@@ -338,6 +343,11 @@ function assertRuleCanBeApproved(rule: MarketRule) {
       'Regulatory version, primary source and effective date are required before approval.',
     );
   }
+  if (rule.effectiveAt > new Date()) {
+    throw new BadRequestException(
+      'A market rule cannot be approved before its effective date.',
+    );
+  }
 }
 
 function normalizeAndValidateSources(market: Market, values: string[]) {
@@ -362,7 +372,13 @@ function normalizeAndValidateSources(market: Market, values: string[]) {
   return sources;
 }
 
-function buildRuleSnapshot(rule: MarketRule, sourceUrls: string[]) {
+function buildRuleSnapshot(
+  rule: MarketRule,
+  sourceUrls: string[],
+  reviewExpiresAt = rule.approvedAt
+    ? regulatoryApprovalExpiresAt(rule.approvedAt)
+    : null,
+) {
   return {
     market: rule.market,
     name: rule.name,
@@ -374,6 +390,8 @@ function buildRuleSnapshot(rule: MarketRule, sourceUrls: string[]) {
     primarySourceUrl: rule.sourceUrl,
     sourceUrls: sourceUrls.filter(Boolean).sort(),
     effectiveAt: rule.effectiveAt?.toISOString() ?? null,
+    reviewValidityDays: REGULATORY_REVIEW_VALIDITY_DAYS,
+    reviewExpiresAt: reviewExpiresAt?.toISOString() ?? null,
     isActive: rule.isActive,
   };
 }

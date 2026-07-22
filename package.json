@@ -31,6 +31,8 @@
     "prisma:verify:fresh": "node scripts/verify-fresh-migrations.mjs",
     "demo:seed": "node scripts/seed-demo.mjs",
     "smoke:production": "node scripts/production-smoke.mjs",
+    "ops:readiness": "node scripts/operational-readiness.mjs",
+    "field:verify": "node scripts/validate-field-pilot.mjs",
     "ml:test": "python -m unittest discover -s ml/tests -p test_*.py",
     "ml:wssv:validate": "python -m ml.wssv.validate_dataset"
   },

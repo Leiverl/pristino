@@ -33,11 +33,14 @@ describe('AppController', () => {
     });
 
     it('reports database-backed health', async () => {
-      await expect(appController.getHealth()).resolves.toEqual({
-        service: 'pristino-api',
-        status: 'healthy',
-        database: 'connected',
-      });
+      await expect(appController.getHealth()).resolves.toEqual(
+        expect.objectContaining({
+          service: 'pristino-api',
+          status: 'healthy',
+          database: 'connected',
+          startedAt: expect.any(String),
+        }),
+      );
     });
   });
 });

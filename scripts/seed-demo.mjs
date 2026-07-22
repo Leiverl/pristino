@@ -32,7 +32,7 @@ const lotDefinitions = [
     harvestDate: '2026-07-15T08:00:00.000Z',
     containerId: 'DEMO-CONT-001',
     destinationPort: 'Rotterdam',
-    notes: 'DEMO: escenario sin hallazgos adversos; reglas regulatorias no aprobadas.',
+    notes: 'DEMO: escenario favorable para recorrer evidencia, laboratorio y reporte.',
     inspection: {
       clientRequestId: '00000000-0000-4000-8000-000000000001',
       source: 'MANUAL',
@@ -49,6 +49,10 @@ const lotDefinitions = [
       hasSymptoms: false,
       hasHandWounds: false,
       isFitForWork: true,
+    },
+    laboratory: {
+      metabisulfitePpm: 42.6,
+      wssvDetected: false,
     },
   },
   {
@@ -76,6 +80,10 @@ const lotDefinitions = [
       symptoms: 'DEMO: fiebre declarada durante el control sanitario.',
       hasHandWounds: false,
       isFitForWork: false,
+    },
+    laboratory: {
+      metabisulfitePpm: 180,
+      wssvDetected: true,
     },
   },
   {
@@ -135,6 +143,19 @@ for (const definition of lotDefinitions) {
         method: 'POST',
         body: { workerId: supervisor.id, ...definition.health },
       });
+      trace = await request(`/lots/${lot.id}/trace`, { token });
+    }
+
+    const firstInspection = trace.inspections[0];
+    if (definition.laboratory && firstInspection && !firstInspection.laboratoryEvidence) {
+      await request(
+        `/webhooks/lab-result/sandbox/${firstInspection.id}/simulate`,
+        {
+          token,
+          method: 'POST',
+          body: definition.laboratory,
+        },
+      );
       trace = await request(`/lots/${lot.id}/trace`, { token });
     }
 

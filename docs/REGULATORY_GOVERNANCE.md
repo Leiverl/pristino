@@ -38,6 +38,7 @@ Los valores de la tabla describen la configuracion del repositorio, no una opini
 5. Confirmar la atestacion exacta `I_CONFIRM_AUTHORITATIVE_REGULATORY_REVIEW`.
 6. El API normaliza fuentes, congela la instantanea y calcula SHA-256.
 7. La base conserva revisor, decision, fecha, justificacion y snapshot inmutables.
+8. La aprobacion caduca a los 365 dias. Al vencer, Pristino mantiene el historial pero vuelve a tratar la regla como no apta para sostener `GREEN` hasta una nueva revision.
 
 ## Invalidacion y revocacion
 
@@ -49,7 +50,7 @@ No edites ni borres `MarketRuleReview` para cambiar el historial.
 
 GREEN solo es posible cuando:
 
-- La regla esta activa, `APPROVED` y coincide con su snapshot aprobado.
+- La regla esta activa, `APPROVED`, no esta vencida y coincide con su snapshot aprobado.
 - Existe evidencia confiable para los analitos requeridos.
 - WSSV no es adverso cuando la politica lo exige.
 - Metabisulfito esta dentro del umbral configurado.

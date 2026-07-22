@@ -1,0 +1,28 @@
+name: Operational readiness
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+jobs:
+  check-public-services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      OPS_API_URL: ${{ vars.PRISTINO_API_URL }}
+      OPS_WORKER_URL: ${{ vars.PRISTINO_WORKER_URL }}
+      OPS_DASHBOARD_URL: ${{ vars.PRISTINO_DASHBOARD_URL }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check configuration
+        run: |
+          if [ -z "$OPS_API_URL" ] || [ -z "$OPS_WORKER_URL" ] || [ -z "$OPS_DASHBOARD_URL" ]; then
+            echo "::notice::Set PRISTINO_API_URL, PRISTINO_WORKER_URL and PRISTINO_DASHBOARD_URL repository variables to enable scheduled checks."
+            exit 0
+          fi
+      - name: Verify public service readiness
+        run: node scripts/operational-readiness.mjs

@@ -34,7 +34,9 @@ export class WebhooksService {
   ) {
     await this.inspectionsService.findOne(inspectionId, requestUser);
     const nonce = randomUUID();
-    const now = new Date().toISOString();
+    // PostgreSQL also validates these timestamps while writing the immutable
+    // evidence. Keep generated demo timestamps safely behind its clock.
+    const now = new Date(Date.now() - 1_000).toISOString();
     const certificateReference = `SANDBOX-${Date.now()}-${nonce.slice(0, 8)}`;
     const certificateDocument = JSON.stringify({
       sandbox: true,

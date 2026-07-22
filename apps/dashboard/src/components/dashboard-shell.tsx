@@ -1801,7 +1801,7 @@ function MarketRuleCard({
           <h3>{rule.name}</h3>
         </div>
         <span className="tag">
-          {rule.approvalStatus === 'APPROVED' ? 'Aprobada' : 'Pendiente'}
+          {regulatoryApprovalLabel(rule)}
         </span>
       </div>
 
@@ -1825,6 +1825,7 @@ function MarketRuleCard({
       {rule.approvalStatus === 'APPROVED' ? (
         <div className="manifest-card">
           <p>Aprobada por {rule.approvedBy?.name ?? 'administrador'} el {rule.approvedAt ? new Date(rule.approvedAt).toLocaleString('es-EC') : 'sin fecha'}.</p>
+          <p>{regulatoryApprovalIsCurrent(rule) ? `La revisión caduca el ${regulatoryApprovalExpiresAt(rule.approvedAt!).toLocaleDateString('es-EC')}.` : 'La revisión regulatoria está vencida: requiere una nueva aprobación con fuentes vigentes.'}</p>
           <p className="hash-value">Hash regulatorio: {rule.approvalSnapshotHash}</p>
         </div>
       ) : null}
@@ -2041,6 +2042,25 @@ function withLaboratoryEvidence(trace: LotTrace, inspections: Inspection[]): Lot
         inspection.laboratoryEvidence ?? evidenceByInspection.get(inspection.id) ?? null,
     })),
   };
+}
+
+function regulatoryApprovalExpiresAt(approvedAt: string) {
+  const expiresAt = new Date(approvedAt);
+  expiresAt.setUTCDate(expiresAt.getUTCDate() + 365);
+  return expiresAt;
+}
+
+function regulatoryApprovalIsCurrent(rule: MarketRule) {
+  return (
+    rule.approvalStatus === 'APPROVED' &&
+    rule.approvedAt !== null &&
+    regulatoryApprovalExpiresAt(rule.approvedAt).getTime() > Date.now()
+  );
+}
+
+function regulatoryApprovalLabel(rule: MarketRule) {
+  if (rule.approvalStatus !== 'APPROVED') return 'Pendiente';
+  return regulatoryApprovalIsCurrent(rule) ? 'Aprobada' : 'Vencida';
 }
 
 function publicReportUrlFromQrData(qrData: string) {

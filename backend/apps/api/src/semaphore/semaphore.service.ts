@@ -9,7 +9,6 @@ import {
   LaboratoryAnalyte,
   LaboratoryConcentrationBasis,
   LaboratoryEnvironment,
-  RegulatoryApprovalStatus,
   ResultSource,
   Role,
   TrafficLight,
@@ -17,6 +16,7 @@ import {
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
+import { hasCurrentRegulatoryApproval } from '../market-rules/regulatory-approval';
 
 type MarketStatusInput = {
   inspection: Prisma.InspectionGetPayload<{
@@ -176,6 +176,7 @@ export class SemaphoreService {
       : (inspection.metabisulfiteMax ?? inspection.metabisulfiteEstimated);
     const screeningIsValidated =
       inspection.source === ResultSource.MODEL_VALIDATED;
+    const now = new Date();
 
     return rules.map((rule) => {
       const wssvSource = hasLabWssv ? 'laboratory' : 'screening';
@@ -204,7 +205,7 @@ export class SemaphoreService {
       }
 
       if (
-        rule.approvalStatus !== RegulatoryApprovalStatus.APPROVED ||
+        !hasCurrentRegulatoryApproval(rule, now) ||
         rule.regulatoryVersion === 'UNVERIFIED_DEFAULT' ||
         !rule.sourceUrl ||
         !rule.effectiveAt
@@ -213,7 +214,7 @@ export class SemaphoreService {
           market: rule.market,
           trafficLight: TrafficLight.YELLOW,
           reason:
-            'The configured market rule has not been verified against an authoritative source.',
+            'The configured market rule is unapproved, expired, or has not been verified against an authoritative source.',
         };
       }
 

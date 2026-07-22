@@ -9,6 +9,7 @@ import type { AuthenticatedUser } from '../common/types/authenticated-request.ty
 import type { PrismaService } from '../prisma/prisma.service';
 import { REGULATORY_APPROVAL_ATTESTATION } from './dto/approve-market-rule.dto';
 import { MarketRulesService } from './market-rules.service';
+import { regulatoryApprovalExpiresAt } from './regulatory-approval';
 
 describe('MarketRulesService regulatory approval', () => {
   const rule = {
@@ -125,5 +126,25 @@ describe('MarketRulesService regulatory approval', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('records a one-year review expiry in the immutable approval snapshot', async () => {
+    await service.approve(
+      Market.USA,
+      {
+        sourceUrls: [rule.sourceUrl],
+        rationale: 'FDA source and conservative unlabeled-product scope reviewed.',
+        attestation: REGULATORY_APPROVAL_ATTESTATION,
+      },
+      user,
+    );
+
+    const reviewCalls = createReview.mock.calls as unknown as Array<
+      [{ data: { reviewedAt: Date; snapshot: { reviewExpiresAt: string } } }]
+    >;
+    const review = reviewCalls[0]?.[0].data;
+    expect(review?.snapshot.reviewExpiresAt).toEqual(
+      regulatoryApprovalExpiresAt(review!.reviewedAt).toISOString(),
+    );
   });
 });

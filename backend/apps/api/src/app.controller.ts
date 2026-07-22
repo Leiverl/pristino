@@ -15,6 +15,18 @@ export class AppController {
   @Public()
   @Get('health')
   getHealth() {
-    return this.appService.getHealth();
+    return this.appService.getReadiness();
+  }
+
+  @Public()
+  @Get('health/live')
+  getLiveness() {
+    return this.appService.getLiveness();
+  }
+
+  @Public()
+  @Get('health/ready')
+  getReadiness() {
+    return this.appService.getReadiness();
   }
 }

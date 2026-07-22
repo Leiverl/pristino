@@ -3,6 +3,8 @@ import { PrismaService } from './prisma/prisma.service';
 
 @Injectable()
 export class AppService {
+  private readonly startedAt = new Date();
+
   constructor(private readonly prisma: PrismaService) {}
 
   getOverview() {
@@ -13,7 +15,16 @@ export class AppService {
     };
   }
 
-  async getHealth() {
+  getLiveness() {
+    return {
+      service: 'pristino-api',
+      status: 'alive',
+      startedAt: this.startedAt.toISOString(),
+      uptimeSeconds: Math.floor((Date.now() - this.startedAt.getTime()) / 1000),
+    };
+  }
+
+  async getReadiness() {
     try {
       await this.prisma.$queryRaw`SELECT COUNT(*)::int FROM "AuthSession"`;
     } catch {
@@ -28,6 +39,7 @@ export class AppService {
       service: 'pristino-api',
       status: 'healthy',
       database: 'connected',
+      startedAt: this.startedAt.toISOString(),
     };
   }
 }

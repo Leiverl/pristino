@@ -20,6 +20,7 @@ const rule = {
   sourceUrl: 'https://regulator.example/rule',
   effectiveAt: new Date('2026-01-01T00:00:00.000Z'),
   approvalStatus: RegulatoryApprovalStatus.APPROVED,
+  approvedAt: new Date('2026-07-01T00:00:00.000Z'),
 } as MarketRule;
 
 type InspectionInput = Parameters<
