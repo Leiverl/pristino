@@ -173,12 +173,10 @@ El perfil `preview` genera un APK interno, incrementa `versionCode` e inyecta el
 - Dashboard Vercel: Root Directory `apps/dashboard` y `NEXT_PUBLIC_API_URL` obligatoria.
 - Mobile: EAS `preview` para APK interno; `production` queda reservado para distribucion formal.
 
-Consulta [DEPLOY_RAILWAY_SUPABASE.md](DEPLOY_RAILWAY_SUPABASE.md) y [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md) antes de cambiar variables o dominios.
+Consulta los README de [API](backend/apps/api/README.md), [worker](backend/apps/worker/README.md), [dashboard](apps/dashboard/README.md) y [mobile](apps/mobile/README.md) antes de cambiar variables o dominios.
 
 ## Documentacion
 
-- [Estado de implementacion](ESTADO_IMPLEMENTACION.md)
-- [Plan maestro y hoja de ruta](PLAN_MAESTRO.md)
 - [Indice tecnico](docs/README.md)
 - [Gobernanza regulatoria](docs/REGULATORY_GOVERNANCE.md)
 - [Laboratorio sandbox](docs/LABORATORY_SANDBOX.md)

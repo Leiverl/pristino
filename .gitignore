@@ -22,6 +22,12 @@ backend/apps/worker/dist/
 *.docx
 INNOVA26_*.txt
 
+# Local-only planning and deployment notes
+PLAN_MAESTRO.md
+DEPLOY_RAILWAY_SUPABASE.md
+DEPLOY_VERCEL.md
+ESTADO_IMPLEMENTACION.md
+
 ml/artifacts/
 ml/data/
 ml/**/__pycache__/

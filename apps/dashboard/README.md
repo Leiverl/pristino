@@ -62,7 +62,7 @@ Los archivos privados se abren mediante URLs firmadas temporales proporcionadas 
 - El dominio final debe estar incluido en `CORS_ORIGINS` del API.
 - Si cambia el dominio, actualiza también `PUBLIC_REPORT_BASE_URL` y vuelve a desplegar API y dashboard.
 
-Consulta la [guía de Vercel](../../DEPLOY_VERCEL.md).
+La configuración coordinada del API y sus variables se resume en el [README principal](../../README.md).
 
 ## Seguridad del cliente
 

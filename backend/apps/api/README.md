@@ -113,7 +113,7 @@ npm test --workspace @pristino/api
 npm run build --workspace @pristino/api
 ```
 
-Las pruebas unitarias usan dobles y no requieren servicios reales. Las E2E sí necesitan una base migrada. El smoke productivo crea datos y objetos reales; ejecútalo únicamente bajo el procedimiento de [despliegue](../../../DEPLOY_RAILWAY_SUPABASE.md).
+Las pruebas unitarias usan dobles y no requieren servicios reales. Las E2E sí necesitan una base migrada. El smoke productivo crea datos y objetos reales; ejecútalo únicamente con destino, variables y confirmación explícitamente verificados.
 
 ## Railway
 

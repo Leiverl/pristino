@@ -1,12 +1,5 @@
 # Documentacion tecnica
 
-## Operacion
-
-- [Estado de implementacion](../ESTADO_IMPLEMENTACION.md)
-- [Plan maestro](../PLAN_MAESTRO.md)
-- [Railway y Supabase](../DEPLOY_RAILWAY_SUPABASE.md)
-- [Vercel](../DEPLOY_VERCEL.md)
-
 ## Confianza y cumplimiento
 
 - [Gobernanza regulatoria](REGULATORY_GOVERNANCE.md)

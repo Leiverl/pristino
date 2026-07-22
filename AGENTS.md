@@ -2,7 +2,7 @@
 
 ## Fuentes De Verdad
 
-- Prioriza la configuracion ejecutable y el codigo actual sobre la prosa. `PLAN_MAESTRO.md` es aspiracional y contiene herramientas y arquitectura obsoletas; los README de los paquetes API, worker y dashboard son plantillas de sus frameworks.
+- Prioriza la configuracion ejecutable y el codigo actual sobre la prosa. Los README son guias operativas, pero confirma siempre sus afirmaciones contra los scripts, controladores y configuracion versionados.
 - Este es un repositorio npm workspaces/Turborepo. Usa Node 24 y npm 11 (la raiz declara `npm@11.12.1`), instala desde la raiz y conserva el `package-lock.json` raiz.
 - Los limites de los workspaces son `apps/*`, `backend/apps/*` y `backend/libs/*`. `scripts/` y `ml/` de la raiz no son paquetes del workspace.
 
