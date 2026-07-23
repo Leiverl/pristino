@@ -1383,6 +1383,19 @@ select {
   margin-top: 1rem;
 }
 
+.rule-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--form-block-border);
+}
+
+.rule-card__actions .button {
+  flex: 1 1 10rem;
+}
+
 /* --- Operational Notes --- */
 
 .operational-note {
@@ -1539,10 +1552,9 @@ select {
   border: 1px solid var(--line-strong);
 }
 
-.document-state strong {
+.document-state .status {
   display: block;
   margin-top: 0.4rem;
-  color: var(--salt);
   font-size: 0.86rem;
   font-weight: 590;
 }

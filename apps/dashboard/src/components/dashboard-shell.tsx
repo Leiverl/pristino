@@ -1849,36 +1849,36 @@ function MarketRuleCard({
       ) : null}
 
       {canEdit ? (
-        <button
-          type="button"
-          className="button form-block"
-          disabled={isBusy}
-          onClick={() =>
-            onSave(rule.market, {
-              maxMetabisulfitePpm: ppm ? Number(ppm) : null,
-              notes,
-              regulatoryVersion,
-              sourceUrl: sourceUrl || null,
-              effectiveAt: effectiveAt ? new Date(`${effectiveAt}T00:00:00.000Z`).toISOString() : null,
-              wssvRequired,
-              isActive,
-            })
-          }
-        >
-          {isBusy ? 'Guardando…' : 'Guardar cambios'}
-        </button>
-      ) : null}
+        <div className="rule-card__actions">
+          <button
+            type="button"
+            className="button"
+            disabled={isBusy}
+            onClick={() =>
+              onSave(rule.market, {
+                maxMetabisulfitePpm: ppm ? Number(ppm) : null,
+                notes,
+                regulatoryVersion,
+                sourceUrl: sourceUrl || null,
+                effectiveAt: effectiveAt ? new Date(`${effectiveAt}T00:00:00.000Z`).toISOString() : null,
+                wssvRequired,
+                isActive,
+              })
+            }
+          >
+            {isBusy ? 'Guardando…' : 'Guardar cambios'}
+          </button>
 
-      {canEdit ? (
-        rule.approvalStatus === 'APPROVED' ? (
-          <button type="button" className="button button--ghost form-block" disabled={isBusy || approvalRationale.trim().length < 20} onClick={() => onRevoke(rule.market, approvalRationale)}>
-            Revocar aprobacion
-          </button>
-        ) : (
-          <button type="button" className="button button--ghost form-block" disabled={isBusy || !sourceUrl || approvalRationale.trim().length < 20} onClick={() => onApprove(rule.market, sourceUrl, approvalRationale)}>
-            Aprobar version
-          </button>
-        )
+          {rule.approvalStatus === 'APPROVED' ? (
+            <button type="button" className="button button--ghost" disabled={isBusy || approvalRationale.trim().length < 20} onClick={() => onRevoke(rule.market, approvalRationale)}>
+              Revocar aprobacion
+            </button>
+          ) : (
+            <button type="button" className="button button--ghost" disabled={isBusy || !sourceUrl || approvalRationale.trim().length < 20} onClick={() => onApprove(rule.market, sourceUrl, approvalRationale)}>
+              Aprobar version
+            </button>
+          )}
+        </div>
       ) : null}
     </article>
   );
