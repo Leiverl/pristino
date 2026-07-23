@@ -458,6 +458,7 @@ function PristinoApp() {
   const inferenceAvailability = getInferenceAvailability();
   const cameraRef = useRef<VisionCamera | null>(null);
   const webCameraRef = useRef<ExpoCameraView | null>(null);
+  const [useExpoCameraFallback, setUseExpoCameraFallback] = useState(false);
   const busyRef = useRef(false);
   const toastIdRef = useRef(0);
   const inspectionRequestIdRef = useRef(Crypto.randomUUID());
@@ -773,6 +774,7 @@ function PristinoApp() {
   function openCamera() {
     clearMessages();
     setCameraReviewPhoto(null);
+    setUseExpoCameraFallback(false);
     setShowCamera(true);
   }
 
@@ -898,7 +900,7 @@ function PristinoApp() {
 
     runAction(async () => {
       try {
-        if (Platform.OS === 'web') {
+        if (Platform.OS === 'web' || useExpoCameraFallback) {
           if (!webCameraRef.current) {
             throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
           }
@@ -2194,6 +2196,8 @@ function PristinoApp() {
         visible={showCamera}
         cameraRef={cameraRef}
         webCameraRef={webCameraRef}
+        useExpoCameraFallback={useExpoCameraFallback}
+        onUseExpoCameraFallback={() => setUseExpoCameraFallback(true)}
         reviewPhoto={cameraReviewPhoto}
         isPending={isPending}
         reduceMotion={reduceMotion}
@@ -3278,9 +3282,11 @@ function SelectedLotStrip({ lot }: { lot: Lot | null }) {
 function LiveWssvCamera({
   cameraRef,
   isActive,
+  onUnavailable,
 }: {
   cameraRef: { current: VisionCamera | null };
   isActive: boolean;
+  onUnavailable: () => void;
 }) {
   const { colors, styles } = useTheme();
   const device = useCameraDevice('back');
@@ -3334,6 +3340,12 @@ function LiveWssvCamera({
     [boxedModel, reportReading, resize],
   );
 
+  useEffect(() => {
+    if (device) return;
+    const fallbackTimer = setTimeout(onUnavailable, 1200);
+    return () => clearTimeout(fallbackTimer);
+  }, [device, onUnavailable]);
+
   if (!device) {
     return (
       <View style={styles.cameraUnavailable}>
@@ -3373,6 +3385,8 @@ function CameraCaptureModal({
   visible,
   cameraRef,
   webCameraRef,
+  useExpoCameraFallback,
+  onUseExpoCameraFallback,
   reviewPhoto,
   isPending,
   reduceMotion,
@@ -3384,6 +3398,8 @@ function CameraCaptureModal({
   visible: boolean;
   cameraRef: { current: VisionCamera | null };
   webCameraRef: { current: ExpoCameraView | null };
+  useExpoCameraFallback: boolean;
+  onUseExpoCameraFallback: () => void;
   reviewPhoto: CapturedPhoto | null;
   isPending: boolean;
   reduceMotion: boolean;
@@ -3413,10 +3429,14 @@ function CameraCaptureModal({
             accessibilityLabel="Fotografía capturada para revisión"
           />
         ) : (
-          Platform.OS === 'web' ? (
+          Platform.OS === 'web' || useExpoCameraFallback ? (
             <ExpoCameraView ref={webCameraRef} style={styles.cameraFullscreen} facing="back" />
           ) : (
-            <LiveWssvCamera cameraRef={cameraRef} isActive={visible} />
+            <LiveWssvCamera
+              cameraRef={cameraRef}
+              isActive={visible}
+              onUnavailable={onUseExpoCameraFallback}
+            />
           )
         )}
         <View pointerEvents="none" style={styles.cameraContrastLayer} />
