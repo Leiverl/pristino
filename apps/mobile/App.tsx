@@ -3412,6 +3412,9 @@ function CameraCaptureModal({
   const insets = useSafeAreaInsets();
   const isReviewing = Boolean(reviewPhoto);
 
+  // Unmount native camera resources while the capture flow is closed.
+  if (!visible) return null;
+
   return (
     <Modal
       visible={visible}
