@@ -262,6 +262,7 @@ export function DashboardShell() {
   }, [error]);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
+  const [loginFormVersion, setLoginFormVersion] = useState(0);
   const [companyForm, setCompanyForm] = useState({ name: '', taxId: '', country: 'EC' });
   const [lotForm, setLotForm] = useState(defaultLotForm);
   const [userForm, setUserForm] = useState({
@@ -295,6 +296,7 @@ export function DashboardShell() {
     setSelectedLotId('');
     setLotTrace(null);
     setLoginForm({ email: '', password: '' });
+    setLoginFormVersion((current) => current + 1);
     setLotDetailError(null);
     setLotDetailSuccess(null);
     setReportLinks({});
@@ -780,11 +782,16 @@ export function DashboardShell() {
               <p>Use las credenciales asignadas por la administración de su operación.</p>
             </header>
 
-            <form onSubmit={handleAuthSubmit} aria-busy={isPending} autoComplete="off">
+            <form
+              key={loginFormVersion}
+              onSubmit={handleAuthSubmit}
+              aria-busy={isPending}
+              autoComplete="off"
+            >
               <fieldset className="form-grid form-grid--single" disabled={isPending}>
                 <Field
                   label="Correo electrónico"
-                  name="email"
+                  name={`email-${loginFormVersion}`}
                   type="email"
                   autoComplete="email"
                   required
@@ -793,7 +800,7 @@ export function DashboardShell() {
                 />
                 <Field
                   label="Contraseña"
-                  name="password"
+                  name={`password-${loginFormVersion}`}
                   type="password"
                   autoComplete="off"
                   required
