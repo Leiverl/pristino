@@ -10,11 +10,6 @@ import { StorageService } from '../storage/storage.service';
 import { DEMO_RESET_CONFIRMATION } from './dto/reset-demo.dto';
 
 const DEMO_COMPANY_TAX_ID = 'DEMO-PRISTINO-001';
-const DEMO_BATCH_CODES = [
-  'DEMO-LOTE-001',
-  'DEMO-LOTE-002',
-  'DEMO-LOTE-003',
-] as const;
 
 @Injectable()
 export class DemoService {
@@ -32,7 +27,6 @@ export class DemoService {
 
     const lots = await this.prisma.lot.findMany({
       where: {
-        batchCode: { in: [...DEMO_BATCH_CODES] },
         company: { taxId: DEMO_COMPANY_TAX_ID },
       },
       include: {
@@ -122,7 +116,7 @@ export class DemoService {
     return {
       scope: {
         companyTaxId: DEMO_COMPANY_TAX_ID,
-        batchCodes: DEMO_BATCH_CODES,
+        operationalRecords: 'ALL_LOTS',
       },
       deleted,
       storedObjects: {

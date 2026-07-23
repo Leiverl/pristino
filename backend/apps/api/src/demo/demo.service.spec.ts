@@ -75,9 +75,6 @@ describe('DemoService', () => {
     expect(prisma.lot.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          batchCode: {
-            in: ['DEMO-LOTE-001', 'DEMO-LOTE-002', 'DEMO-LOTE-003'],
-          },
           company: { taxId: 'DEMO-PRISTINO-001' },
         },
       }),

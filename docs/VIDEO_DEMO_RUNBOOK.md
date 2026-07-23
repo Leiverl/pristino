@@ -1,6 +1,6 @@
 # Guion de demostracion integral
 
-Este recorrido utiliza datos DEMO y el laboratorio sandbox integrado. El reinicio elimina exclusivamente los tres lotes de presentacion y los genera nuevamente; no modifica cuentas, empresa ni datos ajenos al escenario.
+Este recorrido utiliza datos DEMO y el laboratorio sandbox integrado. El reinicio elimina todos los registros operativos de la empresa DEMO y genera nuevamente los tres lotes de presentacion; no modifica cuentas, empresa ni reglas base.
 
 ## 1. Preparar datos
 
