@@ -30,4 +30,9 @@ ESTADO_IMPLEMENTACION.md
 
 ml/artifacts/
 ml/data/
+ml/.venv/
+ml/.matplotlib/
+ml/.ultralytics/
 ml/**/__pycache__/
+best.pt.zip
+calibration_image_sample_data_20x128x128x3_float32.npy
