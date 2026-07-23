@@ -16,7 +16,8 @@
       "package": "com.leiverl.pristino",
       "permissions": [
         "CAMERA",
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "RECORD_AUDIO"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -32,7 +33,18 @@
     "plugins": [
       "expo-sqlite",
       "expo-secure-store",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Pristino necesita acceso al microfono para conversar con el asistente.",
+          "speechRecognitionPermission": "Pristino necesita reconocimiento de voz para transcribir tus instrucciones.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
+        }
+      ]
     ],
     "owner": "leiverlz1",
     "extra": {

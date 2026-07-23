@@ -35,6 +35,9 @@ Estas cuentas pertenecen exclusivamente al entorno DEMO. Deben eliminarse o rota
 - Inferencia WSSV on-device con YOLO11n-cls TFLite, clasificacion binaria `224x224` y probabilidades locales.
 - Resultado editable y fallback manual cuando el runtime o la prediccion no estan disponibles.
 - Procedencia `MODEL_UNVALIDATED`; nunca se registra como modelo cientificamente validado.
+- Copiloto Pristino contextual sin API de pago: chat, dictado, respuestas habladas y selector de voz femenina o masculina.
+- Consultas sobre lote activo, semaforos, laboratorio, sanidad, reportes y cola offline, con navegacion por instrucciones.
+- Preparacion por texto o voz de borradores de inspeccion y sanidad; el usuario siempre revisa y confirma antes de guardar.
 - Notificaciones temporales, estados de carga y diseno responsivo para Android y web de desarrollo.
 
 ### Dashboard
@@ -165,7 +168,7 @@ cd apps/mobile
 npx eas build --profile preview --platform android
 ```
 
-El perfil `preview` genera un APK interno, incrementa `versionCode` e inyecta el API Railway. El modulo TFLite requiere una compilacion nativa; **Expo Go no sirve para validar el analisis WSSV**. EAS regenera el proyecto Android en Linux y no utiliza la carpeta `apps/mobile/android` generada localmente.
+El perfil `preview` genera un APK interno, incrementa `versionCode` e inyecta el API Railway. TFLite y el reconocimiento de voz requieren una compilacion nativa; **Expo Go no sirve para validar el analisis WSSV ni el dictado del Copiloto**. La sintesis de voz y el chat escrito conservan degradacion controlada cuando un dispositivo no ofrece reconocimiento. EAS regenera el proyecto Android en Linux y no utiliza la carpeta `apps/mobile/android` generada localmente.
 
 ## Despliegue
 

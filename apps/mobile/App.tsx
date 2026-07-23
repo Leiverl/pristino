@@ -47,6 +47,11 @@ import {
   type WssvAnalysisState,
   type WssvInferenceResult,
 } from './src/ml/inference';
+import {
+  AssistantLauncher,
+  PristinoAssistant,
+} from './src/assistant/pristino-assistant';
+import type { AssistantAction } from './src/assistant/assistant-types';
 import type { CapturedPhoto } from './src/ml/wssv-types';
 import { createPhotoUploadPart } from './src/photo-upload-part';
 import * as SecureStore from './src/secure-storage';
@@ -487,6 +492,7 @@ function PristinoApp() {
   } | null>(null);
   const [simulatingLabId, setSimulatingLabId] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  const [assistantVisible, setAssistantVisible] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(() =>
     apiConfiguration.error
       ? { id: 0, message: 'No fue posible conectar con el servicio. Contacta al administrador.', tone: 'error' }
@@ -802,6 +808,33 @@ function PristinoApp() {
     setActiveMode(mode);
   }
 
+  function handleAssistantAction(action: AssistantAction) {
+    if (isPending) {
+      showToast('Espera a que termine la operación actual.', 'info');
+      return;
+    }
+
+    if (action.type === 'select-lot') {
+      handleSelectLot(action.lotId);
+      return;
+    }
+    if (action.type === 'prepare-inspection') {
+      setInspectionForm((current) => ({ ...current, ...action.draft }));
+      setInspectionStage(capturedPhotoUri ? 'findings' : 'photo');
+      showToast('Borrador de inspección preparado para revisión.', 'success');
+      return;
+    }
+    if (action.type === 'prepare-health') {
+      setHealthRecordForm((current) => ({ ...current, ...action.draft }));
+      showToast('Borrador sanitario preparado para revisión.', 'success');
+      return;
+    }
+
+    closeCamera();
+    setActiveMode(action.mode);
+    setAssistantVisible(false);
+  }
+
   function clearSessionState() {
     setToken(null);
     setSessionOrigin(null);
@@ -817,6 +850,7 @@ function PristinoApp() {
     setSelectedLotId('');
     setActiveMode('overview');
     setInspectionStage('lot');
+    setAssistantVisible(false);
     setLoginForm((current) => ({ ...current, password: '' }));
   }
 
@@ -905,7 +939,8 @@ function PristinoApp() {
         setWssvAnalysis({ status: 'running' });
         setInspectionForm((current) => ({
           ...current,
-          wssvAssessed: null,
+          metabisulfiteMeasured: current.metabisulfiteMeasured ?? false,
+          wssvAssessed: false,
           wssvDetected: null,
           wssvConfidence: '',
           wssvLesionCount: '',
@@ -951,7 +986,9 @@ function PristinoApp() {
   function handleReviewInspection() {
     clearMessages();
     try {
-      buildInspectionPayload(inspectionForm, inspectionRequestIdRef.current);
+      const normalizedForm = normalizeInspectionDeclarations(inspectionForm);
+      buildInspectionPayload(normalizedForm, inspectionRequestIdRef.current);
+      setInspectionForm(normalizedForm);
       setInspectionStage('review');
     } catch (reviewError) {
       handleError(reviewError);
@@ -1591,7 +1628,7 @@ function PristinoApp() {
                           />
                           <DeclarationField
                             label="Medición manual de metabisulfito"
-                            description="Declara si hubo una medición; no se asumirá un valor por defecto."
+                            description="Se marca como no medido hasta que declares una medición y sus valores."
                             value={inspectionForm.metabisulfiteMeasured}
                             trueLabel="Medido"
                             falseLabel="No medido"
@@ -1653,91 +1690,139 @@ function PristinoApp() {
                               </View>
                             </>
                           ) : null}
-                          <DeclarationField
-                            label="Evaluación WSSV"
-                            description={
-                              inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
-                                ? 'Resultado prellenado por el modelo local. Cualquier cambio pasa a ser una declaración manual.'
-                                : 'Declara si se realizó la evaluación visual de la muestra.'
-                            }
-                            value={inspectionForm.wssvAssessed}
-                            trueLabel="Evaluado"
-                            falseLabel="No evaluado"
-                            onValueChange={(value) =>
-                              setInspectionForm((current) => ({
-                                ...current,
-                                wssvAssessed: value,
-                                wssvProvenance: 'MANUAL',
-                                wssvModelVersion: null,
-                                ...(value
-                                  ? {}
-                                  : {
-                                      wssvDetected: null,
-                                      wssvConfidence: '',
-                                      wssvLesionCount: '',
-                                    }),
-                              }))
-                            }
-                          />
-                          {inspectionForm.wssvAssessed ? (
+                          {inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED' &&
+                          inspectionForm.wssvAssessed &&
+                          inspectionForm.wssvDetected !== null ? (
+                            <View style={styles.mlPanel}>
+                              <View style={styles.mlPanelHeader}>
+                                <Ionicons name="scan-outline" size={22} color={colors.coral} />
+                                <View style={styles.mlPanelCopy}>
+                                  <Text style={styles.mlPanelCode}>WSSV / RESULTADO APLICADO</Text>
+                                  <Text style={styles.mlPanelTitle}>
+                                    Evaluación automática completada
+                                  </Text>
+                                </View>
+                                <StatusBadge
+                                  label={
+                                    inspectionForm.wssvDetected
+                                      ? 'WSSV detectado'
+                                      : 'WSSV no detectado'
+                                  }
+                                  tone={inspectionForm.wssvDetected ? 'red' : 'green'}
+                                />
+                              </View>
+                              <InfoRow
+                                label="Resultado"
+                                value={
+                                  inspectionForm.wssvDetected
+                                    ? 'DETECTADO'
+                                    : 'NO DETECTADO'
+                                }
+                              />
+                              <InfoRow
+                                label="Confianza"
+                                value={
+                                  inspectionForm.wssvConfidence
+                                    ? formatPercentage(Number(inspectionForm.wssvConfidence))
+                                    : 'No disponible'
+                                }
+                              />
+                              <Text style={styles.mlPanelText}>
+                                El resultado ya está incorporado al borrador. Puedes continuar
+                                directamente a la revisión del registro.
+                              </Text>
+                              <ActionButton
+                                label="Editar evaluación WSSV"
+                                onPress={() =>
+                                  setInspectionForm((current) => ({
+                                    ...current,
+                                    wssvProvenance: 'MANUAL',
+                                    wssvModelVersion: null,
+                                    wssvLesionCount: '',
+                                  }))
+                                }
+                                variant="secondary"
+                                compact
+                                reduceMotion={reduceMotion}
+                              />
+                            </View>
+                          ) : (
                             <>
                               <DeclarationField
-                                label="Resultado visual WSSV"
-                                description="Esta observación manual no equivale a confirmación de laboratorio."
-                                value={inspectionForm.wssvDetected}
-                                trueLabel="Detectado"
-                                falseLabel="No detectado"
+                                label="Evaluación WSSV"
+                                description="Se marca como no evaluado cuando el análisis automático no entrega un resultado."
+                                value={inspectionForm.wssvAssessed}
+                                trueLabel="Evaluado"
+                                falseLabel="No evaluado"
                                 onValueChange={(value) =>
                                   setInspectionForm((current) => ({
                                     ...current,
-                                    wssvDetected: value,
+                                    wssvAssessed: value,
                                     wssvProvenance: 'MANUAL',
                                     wssvModelVersion: null,
+                                    ...(value
+                                      ? {}
+                                      : {
+                                          wssvDetected: null,
+                                          wssvConfidence: '',
+                                          wssvLesionCount: '',
+                                        }),
                                   }))
                                 }
                               />
-                              <View style={[styles.fieldGrid, isCompact ? styles.stackLayout : null]}>
-                                <View style={styles.flexField}>
-                                  <FormField
-                                    label={
-                                      inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
-                                        ? 'Confianza del modelo (0–1)'
-                                        : 'Confianza declarada (0–1)'
-                                    }
-                                    value={inspectionForm.wssvConfidence}
-                                    onChangeText={(value) =>
+                              {inspectionForm.wssvAssessed ? (
+                                <>
+                                  <DeclarationField
+                                    label="Resultado visual WSSV"
+                                    description="Registra la observación realizada durante la inspección."
+                                    value={inspectionForm.wssvDetected}
+                                    trueLabel="Detectado"
+                                    falseLabel="No detectado"
+                                    onValueChange={(value) =>
                                       setInspectionForm((current) => ({
                                         ...current,
-                                        wssvConfidence: value,
+                                        wssvDetected: value,
                                         wssvProvenance: 'MANUAL',
                                         wssvModelVersion: null,
                                       }))
                                     }
-                                    keyboardType="numeric"
                                   />
-                                </View>
-                                <View style={styles.flexField}>
-                                  <FormField
-                                    label={
-                                      inspectionForm.wssvProvenance === 'MODEL_UNVALIDATED'
-                                        ? 'Lesiones observadas (opcional)'
-                                        : 'Lesiones observadas'
-                                    }
-                                    value={inspectionForm.wssvLesionCount}
-                                    onChangeText={(value) =>
-                                      setInspectionForm((current) => ({
-                                        ...current,
-                                        wssvLesionCount: value,
-                                        wssvProvenance: 'MANUAL',
-                                        wssvModelVersion: null,
-                                      }))
-                                    }
-                                    keyboardType="numeric"
-                                  />
-                                </View>
-                              </View>
+                                  <View style={[styles.fieldGrid, isCompact ? styles.stackLayout : null]}>
+                                    <View style={styles.flexField}>
+                                      <FormField
+                                        label="Confianza declarada (0–1)"
+                                        value={inspectionForm.wssvConfidence}
+                                        onChangeText={(value) =>
+                                          setInspectionForm((current) => ({
+                                            ...current,
+                                            wssvConfidence: value,
+                                            wssvProvenance: 'MANUAL',
+                                            wssvModelVersion: null,
+                                          }))
+                                        }
+                                        keyboardType="numeric"
+                                      />
+                                    </View>
+                                    <View style={styles.flexField}>
+                                      <FormField
+                                        label="Lesiones observadas"
+                                        value={inspectionForm.wssvLesionCount}
+                                        onChangeText={(value) =>
+                                          setInspectionForm((current) => ({
+                                            ...current,
+                                            wssvLesionCount: value,
+                                            wssvProvenance: 'MANUAL',
+                                            wssvModelVersion: null,
+                                          }))
+                                        }
+                                        keyboardType="numeric"
+                                      />
+                                    </View>
+                                  </View>
+                                </>
+                              ) : null}
                             </>
-                          ) : null}
+                          )}
                           <ActionButton
                             label="Revisar registro"
                             onPress={handleReviewInspection}
@@ -2145,6 +2230,13 @@ function PristinoApp() {
             bottomInset={insets.bottom}
           />
         ) : null}
+        {token && me && !assistantVisible ? (
+          <AssistantLauncher
+            colors={colors}
+            bottomInset={insets.bottom}
+            onPress={() => setAssistantVisible(true)}
+          />
+        ) : null}
         {toast ? (
           <Toast
             key={toast.id}
@@ -2168,6 +2260,25 @@ function PristinoApp() {
         onRetake={() => setCameraReviewPhoto(null)}
         onConfirm={handleConfirmCapturedPhoto}
       />
+      {me ? (
+        <PristinoAssistant
+          visible={assistantVisible}
+          colors={colors}
+          context={{
+            userName: me.name,
+            canWrite,
+            activeMode,
+            selectedLot,
+            lots,
+            trace: lotTrace?.id === selectedLotId ? lotTrace : null,
+            workers: availableWorkers,
+            pendingCount,
+            hasCapturedPhoto: Boolean(capturedPhotoUri),
+          }}
+          onClose={() => setAssistantVisible(false)}
+          onAction={handleAssistantAction}
+        />
+      ) : null}
   </View>
   );
 }
@@ -4201,6 +4312,27 @@ function buildInspectionPayload(
   }
 
   return payload;
+}
+
+function normalizeInspectionDeclarations(
+  form: typeof defaultInspectionForm,
+): typeof defaultInspectionForm {
+  const metabisulfiteMeasured = form.metabisulfiteMeasured ?? false;
+  const wssvAssessed = form.wssvAssessed ?? false;
+
+  return {
+    ...form,
+    metabisulfiteMeasured,
+    metabisulfiteEstimated: metabisulfiteMeasured ? form.metabisulfiteEstimated : '',
+    metabisulfiteMin: metabisulfiteMeasured ? form.metabisulfiteMin : '',
+    metabisulfiteMax: metabisulfiteMeasured ? form.metabisulfiteMax : '',
+    wssvAssessed,
+    wssvDetected: wssvAssessed ? form.wssvDetected : null,
+    wssvConfidence: wssvAssessed ? form.wssvConfidence : '',
+    wssvLesionCount: wssvAssessed ? form.wssvLesionCount : '',
+    wssvProvenance: wssvAssessed ? form.wssvProvenance : 'MANUAL',
+    wssvModelVersion: wssvAssessed ? form.wssvModelVersion : null,
+  };
 }
 
 function getQueueScope(user: User, apiOrigin: string): QueueScope {

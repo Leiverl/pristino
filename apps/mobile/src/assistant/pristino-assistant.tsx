@@ -1,0 +1,864 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Speech from 'expo-speech';
+import {
+  ExpoSpeechRecognitionModule,
+  speechRecognitionAvailable,
+  useSpeechRecognitionEvent,
+} from './speech-recognition';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as SecureStore from '../secure-storage';
+import { createAssistantGreeting, runAssistantCommand } from './assistant-engine';
+import type {
+  AssistantAction,
+  AssistantContext,
+  AssistantMessage,
+  AssistantVoiceProfile,
+} from './assistant-types';
+
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
+
+type AssistantColors = {
+  harbor: string;
+  harborDeep: string;
+  petrol: string;
+  petrolRaised: string;
+  petrolPressed: string;
+  line: string;
+  lineStrong: string;
+  salt: string;
+  saltMuted: string;
+  kelp: string;
+  kelpDeep: string;
+  coral: string;
+  coralPressed: string;
+  ink: string;
+  trafficRed: string;
+};
+
+type Props = {
+  visible: boolean;
+  colors: AssistantColors;
+  context: AssistantContext;
+  onClose: () => void;
+  onAction: (action: AssistantAction) => void;
+};
+
+const voicePreferenceKey = 'pristino_assistant_voice_v1';
+const suggestionPrompts = [
+  '¿Qué falta?',
+  '¿Cómo está el semáforo?',
+  'Revisa laboratorio',
+  'Abre inspección',
+];
+const femaleVoiceHints = [
+  'female',
+  'mujer',
+  'paulina',
+  'monica',
+  'luciana',
+  'sabina',
+  'helena',
+  'sofia',
+  'carmen',
+];
+const maleVoiceHints = [
+  'male',
+  'hombre',
+  'jorge',
+  'diego',
+  'carlos',
+  'andres',
+  'pablo',
+  'miguel',
+];
+
+export function PristinoAssistant({
+  visible,
+  colors,
+  context,
+  onClose,
+  onAction,
+}: Props) {
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView | null>(null);
+  const messageSequenceRef = useRef(0);
+  const finalTranscriptRef = useRef('');
+  const visibleRef = useRef(visible);
+  const [messages, setMessages] = useState<AssistantMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voiceProfile, setVoiceProfile] = useState<AssistantVoiceProfile>('female');
+  const [availableVoices, setAvailableVoices] = useState<Speech.Voice[]>([]);
+
+  visibleRef.current = visible;
+
+  useEffect(() => {
+    void Promise.all([
+      SecureStore.getItemAsync(voicePreferenceKey),
+      Speech.getAvailableVoicesAsync(),
+    ])
+      .then(([storedVoice, voices]) => {
+        if (storedVoice === 'female' || storedVoice === 'male') {
+          setVoiceProfile(storedVoice);
+        }
+        setAvailableVoices(voices);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!visible || messages.length > 0) return;
+    const greeting = createAssistantGreeting(context);
+    setMessages([createMessage('assistant', greeting)]);
+  }, [context, messages.length, visible]);
+
+  useEffect(() => {
+    if (!visible) {
+      ExpoSpeechRecognitionModule.abort();
+      setIsListening(false);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    return () => {
+      ExpoSpeechRecognitionModule.abort();
+      void Speech.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+    return () => clearTimeout(timeout);
+  }, [messages]);
+
+  useSpeechRecognitionEvent('start', () => {
+    if (!visibleRef.current) return;
+    setSpeechNotice(null);
+    setIsListening(true);
+  });
+
+  useSpeechRecognitionEvent('end', () => {
+    setIsListening(false);
+  });
+
+  useSpeechRecognitionEvent('result', (event) => {
+    if (!visibleRef.current) return;
+    const transcript = event.results[0]?.transcript?.trim() ?? '';
+    if (!transcript) return;
+    setInput(transcript);
+    if (!event.isFinal || transcript === finalTranscriptRef.current) return;
+    finalTranscriptRef.current = transcript;
+    setInput('');
+    processInput(transcript);
+  });
+
+  useSpeechRecognitionEvent('error', (event) => {
+    if (!visibleRef.current || event.error === 'aborted') return;
+    setIsListening(false);
+    setSpeechNotice(recognitionErrorMessage(event.error));
+  });
+
+  function createMessage(role: AssistantMessage['role'], text: string): AssistantMessage {
+    messageSequenceRef.current += 1;
+    return {
+      id: `${role}-${Date.now()}-${messageSequenceRef.current}`,
+      role,
+      text,
+    };
+  }
+
+  function speak(text: string, profile = voiceProfile, force = false) {
+    if (!voiceEnabled && !force) return;
+    const selectedVoice = selectVoice(availableVoices, profile);
+    void Speech.stop().finally(() => {
+      Speech.speak(text, {
+        language: selectedVoice?.language ?? 'es-EC',
+        voice: selectedVoice?.identifier,
+        rate: 0.92,
+        pitch: profile === 'female' ? 1.07 : 0.84,
+        volume: 1,
+      });
+    });
+  }
+
+  function processInput(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const reply = runAssistantCommand(trimmed, context);
+    setMessages((current) => [
+      ...current,
+      createMessage('user', trimmed),
+      createMessage('assistant', reply.text),
+    ]);
+    reply.actions.forEach(onAction);
+    setSpeechNotice(null);
+    speak(reply.text);
+  }
+
+  function handleSend() {
+    if (isListening) ExpoSpeechRecognitionModule.abort();
+    const currentInput = input;
+    setInput('');
+    finalTranscriptRef.current = '';
+    processInput(currentInput);
+  }
+
+  async function handleMicrophone() {
+    if (isListening) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+
+    setSpeechNotice(null);
+    finalTranscriptRef.current = '';
+    await Speech.stop();
+
+    try {
+      if (!speechRecognitionAvailable) {
+        setSpeechNotice('El dictado está disponible en el APK de Pristino. Puedes seguir usando el chat escrito y las respuestas habladas.');
+        return;
+      }
+      if (
+        Platform.OS === 'android' &&
+        ExpoSpeechRecognitionModule.getSpeechRecognitionServices().length === 0
+      ) {
+        setSpeechNotice('Este teléfono no tiene un servicio de reconocimiento de voz activo. Puedes seguir usando el chat escrito.');
+        return;
+      }
+
+      const permissions = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permissions.granted) {
+        setSpeechNotice('Activa el permiso de micrófono para dictar. El chat escrito sigue disponible.');
+        return;
+      }
+
+      ExpoSpeechRecognitionModule.start({
+        lang: 'es-EC',
+        interimResults: true,
+        continuous: false,
+        maxAlternatives: 1,
+        contextualStrings: [
+          'Pristino',
+          'WSSV',
+          'metabisulfito',
+          'semáforo',
+          'inspección',
+          'sanidad',
+          ...context.lots.map((lot) => lot.batchCode),
+        ],
+        requiresOnDeviceRecognition: false,
+        addsPunctuation: true,
+      });
+    } catch {
+      setIsListening(false);
+      setSpeechNotice('No fue posible iniciar el micrófono. Puedes continuar escribiendo tu consulta.');
+    }
+  }
+
+  function handleVoiceProfile(profile: AssistantVoiceProfile) {
+    setVoiceProfile(profile);
+    void SecureStore.setItemAsync(voicePreferenceKey, profile).catch(() => undefined);
+    if (voiceEnabled) {
+      speak(profile === 'female' ? 'Voz femenina seleccionada.' : 'Voz masculina seleccionada.', profile);
+    }
+  }
+
+  function handleVoiceToggle() {
+    const nextValue = !voiceEnabled;
+    setVoiceEnabled(nextValue);
+    if (!nextValue) {
+      void Speech.stop();
+    } else {
+      speak('Respuestas por voz activadas.', voiceProfile, true);
+    }
+  }
+
+  function handleClose() {
+    ExpoSpeechRecognitionModule.abort();
+    void Speech.stop();
+    onClose();
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={handleClose}
+      statusBarTranslucent
+    >
+      <KeyboardAvoidingView
+        style={[assistantStyles.screen, { backgroundColor: colors.harborDeep }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View
+          style={[
+            assistantStyles.header,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              backgroundColor: colors.petrol,
+              borderBottomColor: colors.line,
+            },
+          ]}
+        >
+          <View style={[assistantStyles.assistantMark, { backgroundColor: colors.coral }]}>
+            <Ionicons name="sparkles" size={22} color={colors.ink} />
+          </View>
+          <View style={assistantStyles.headerCopy}>
+            <Text style={[assistantStyles.title, { color: colors.salt }]}>Copiloto Pristino</Text>
+            <View style={assistantStyles.presenceRow}>
+              <View style={[assistantStyles.presenceDot, { backgroundColor: colors.coral }]} />
+              <Text style={[assistantStyles.subtitle, { color: colors.kelp }]}>
+                Asistente operativo
+              </Text>
+            </View>
+          </View>
+          <Pressable
+            style={({ pressed }) => [
+              assistantStyles.iconButton,
+              {
+                borderColor: colors.line,
+                backgroundColor: pressed ? colors.petrolPressed : colors.harbor,
+              },
+            ]}
+            onPress={handleClose}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar asistente"
+          >
+            <Ionicons name="close" size={24} color={colors.salt} />
+          </Pressable>
+        </View>
+
+        <View
+          style={[
+            assistantStyles.contextBar,
+            { backgroundColor: colors.harbor, borderBottomColor: colors.line },
+          ]}
+        >
+          <Ionicons name="cube-outline" size={17} color={colors.coral} />
+          <Text style={[assistantStyles.contextText, { color: colors.saltMuted }]} numberOfLines={1}>
+            {context.selectedLot
+              ? `Lote activo: ${context.selectedLot.batchCode}`
+              : 'Selecciona un lote para operar'}
+          </Text>
+        </View>
+
+        <View style={[assistantStyles.voicePanel, { borderBottomColor: colors.line }]}>
+          <Text style={[assistantStyles.voiceLabel, { color: colors.kelp }]}>VOZ DE RESPUESTA</Text>
+          <View style={assistantStyles.voiceActions}>
+            <VoiceChoice
+              label="Femenina"
+              icon="woman-outline"
+              selected={voiceProfile === 'female'}
+              colors={colors}
+              onPress={() => handleVoiceProfile('female')}
+            />
+            <VoiceChoice
+              label="Masculina"
+              icon="man-outline"
+              selected={voiceProfile === 'male'}
+              colors={colors}
+              onPress={() => handleVoiceProfile('male')}
+            />
+            <Pressable
+              style={({ pressed }) => [
+                assistantStyles.soundToggle,
+                {
+                  borderColor: colors.lineStrong,
+                  backgroundColor: pressed ? colors.petrolPressed : colors.petrol,
+                },
+              ]}
+              onPress={handleVoiceToggle}
+              accessibilityRole="switch"
+              accessibilityLabel="Respuestas habladas"
+              accessibilityState={{ checked: voiceEnabled }}
+            >
+              <Ionicons
+                name={voiceEnabled ? 'volume-high-outline' : 'volume-mute-outline'}
+                size={20}
+                color={voiceEnabled ? colors.coral : colors.kelp}
+              />
+            </Pressable>
+          </View>
+        </View>
+
+        <ScrollView
+          ref={scrollRef}
+          style={assistantStyles.messages}
+          contentContainerStyle={assistantStyles.messagesContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {messages.map((message) => {
+            const isUser = message.role === 'user';
+            return (
+              <View
+                key={message.id}
+                style={[
+                  assistantStyles.messageRow,
+                  isUser ? assistantStyles.userMessageRow : null,
+                ]}
+              >
+                {!isUser ? (
+                  <View style={[assistantStyles.messageAvatar, { backgroundColor: colors.petrolRaised }]}>
+                    <Ionicons name="sparkles" size={15} color={colors.coral} />
+                  </View>
+                ) : null}
+                <View
+                  style={[
+                    assistantStyles.messageBubble,
+                    isUser
+                      ? { backgroundColor: colors.coral }
+                      : {
+                          backgroundColor: colors.petrol,
+                          borderColor: colors.line,
+                          borderWidth: 1,
+                        },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      assistantStyles.messageText,
+                      { color: isUser ? colors.ink : colors.saltMuted },
+                    ]}
+                    selectable
+                  >
+                    {message.text}
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
+          {isListening ? (
+            <View style={assistantStyles.listeningRow}>
+              <ActivityIndicator size="small" color={colors.coral} />
+              <Text style={[assistantStyles.listeningText, { color: colors.coral }]}>
+                Escuchando...
+              </Text>
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <View
+          style={[
+            assistantStyles.composerPanel,
+            {
+              paddingBottom: Math.max(insets.bottom, 12),
+              backgroundColor: colors.petrol,
+              borderTopColor: colors.line,
+            },
+          ]}
+        >
+          {speechNotice ? (
+            <View
+              style={[
+                assistantStyles.notice,
+                { backgroundColor: colors.harbor, borderColor: colors.lineStrong },
+              ]}
+              accessibilityRole="alert"
+            >
+              <Ionicons name="information-circle-outline" size={18} color={colors.trafficRed} />
+              <Text style={[assistantStyles.noticeText, { color: colors.saltMuted }]}>
+                {speechNotice}
+              </Text>
+            </View>
+          ) : null}
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={assistantStyles.suggestions}
+            keyboardShouldPersistTaps="handled"
+          >
+            {suggestionPrompts.map((prompt) => (
+              <Pressable
+                key={prompt}
+                style={({ pressed }) => [
+                  assistantStyles.suggestion,
+                  {
+                    borderColor: colors.lineStrong,
+                    backgroundColor: pressed ? colors.petrolPressed : colors.harborDeep,
+                  },
+                ]}
+                onPress={() => processInput(prompt)}
+                accessibilityRole="button"
+              >
+                <Text style={[assistantStyles.suggestionText, { color: colors.saltMuted }]}>
+                  {prompt}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          <View style={assistantStyles.composerRow}>
+            <Pressable
+              style={({ pressed }) => [
+                assistantStyles.micButton,
+                {
+                  borderColor: isListening ? colors.coral : colors.lineStrong,
+                  backgroundColor: isListening
+                    ? colors.petrolRaised
+                    : pressed
+                      ? colors.petrolPressed
+                      : colors.harbor,
+                },
+              ]}
+              onPress={() => void handleMicrophone()}
+              accessibilityRole="button"
+              accessibilityLabel={isListening ? 'Detener dictado' : 'Dictar mensaje'}
+            >
+              <Ionicons
+                name={isListening ? 'stop' : 'mic-outline'}
+                size={23}
+                color={colors.coral}
+              />
+            </Pressable>
+            <TextInput
+              style={[
+                assistantStyles.input,
+                {
+                  color: colors.salt,
+                  backgroundColor: colors.harborDeep,
+                  borderColor: colors.lineStrong,
+                },
+              ]}
+              value={input}
+              onChangeText={setInput}
+              placeholder={isListening ? 'Estoy escuchando...' : 'Pregunta o da una instrucción'}
+              placeholderTextColor={colors.kelpDeep}
+              multiline
+              maxLength={500}
+              returnKeyType="send"
+              blurOnSubmit
+              onSubmitEditing={handleSend}
+              accessibilityLabel="Mensaje para el asistente"
+            />
+            <Pressable
+              style={({ pressed }) => [
+                assistantStyles.sendButton,
+                {
+                  backgroundColor: input.trim()
+                    ? pressed
+                      ? colors.coralPressed
+                      : colors.coral
+                    : colors.line,
+                },
+              ]}
+              onPress={handleSend}
+              disabled={!input.trim()}
+              accessibilityRole="button"
+              accessibilityLabel="Enviar mensaje"
+              accessibilityState={{ disabled: !input.trim() }}
+            >
+              <Ionicons name="arrow-up" size={23} color={colors.ink} />
+            </Pressable>
+          </View>
+          <Text style={[assistantStyles.safetyText, { color: colors.kelp }]}>
+            Los borradores siempre requieren tu revisión y confirmación.
+          </Text>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+export function AssistantLauncher({
+  colors,
+  bottomInset,
+  onPress,
+}: {
+  colors: AssistantColors;
+  bottomInset: number;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      style={[
+        assistantStyles.launcherLayer,
+        { bottom: 72 + bottomInset, pointerEvents: 'box-none' },
+      ]}
+    >
+      <Pressable
+        style={({ pressed }) => [
+          assistantStyles.launcher,
+          {
+            backgroundColor: pressed ? colors.coralPressed : colors.coral,
+            borderColor: colors.petrol,
+          },
+        ]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel="Abrir Copiloto Pristino"
+      >
+        <Ionicons name="sparkles" size={19} color={colors.ink} />
+        <Text style={[assistantStyles.launcherText, { color: colors.ink }]}>Copiloto</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function VoiceChoice({
+  label,
+  icon,
+  selected,
+  colors,
+  onPress,
+}: {
+  label: string;
+  icon: IoniconName;
+  selected: boolean;
+  colors: AssistantColors;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        assistantStyles.voiceChoice,
+        {
+          borderColor: selected ? colors.coral : colors.lineStrong,
+          backgroundColor: selected
+            ? colors.petrolRaised
+            : pressed
+              ? colors.petrolPressed
+              : colors.petrol,
+        },
+      ]}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      accessibilityLabel={`Voz ${label.toLowerCase()}`}
+    >
+      <Ionicons name={icon} size={18} color={selected ? colors.coral : colors.kelp} />
+      <Text
+        style={[
+          assistantStyles.voiceChoiceText,
+          { color: selected ? colors.salt : colors.saltMuted },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function selectVoice(voices: Speech.Voice[], profile: AssistantVoiceProfile) {
+  const spanishVoices = voices.filter((voice) => voice.language.toLowerCase().startsWith('es'));
+  const hints = profile === 'female' ? femaleVoiceHints : maleVoiceHints;
+  return spanishVoices.find((voice) => {
+    const descriptor = `${voice.name} ${voice.identifier}`.toLowerCase();
+    return hints.some((hint) => descriptor.includes(hint));
+  }) ?? spanishVoices[0];
+}
+
+function recognitionErrorMessage(error: string) {
+  if (error === 'not-allowed' || error === 'service-not-allowed') {
+    return 'El permiso de micrófono o reconocimiento está desactivado. Puedes habilitarlo en Ajustes o usar el chat escrito.';
+  }
+  if (error === 'no-speech' || error === 'speech-timeout') {
+    return 'No alcancé a escuchar una instrucción. Toca el micrófono e inténtalo de nuevo.';
+  }
+  if (error === 'network') {
+    return 'El reconocimiento de este teléfono necesita conexión. El chat escrito sigue disponible.';
+  }
+  if (error === 'busy') {
+    return 'El micrófono está ocupado. Espera un momento e inténtalo de nuevo.';
+  }
+  if (error === 'language-not-supported') {
+    return 'El reconocimiento en español no está instalado en este teléfono. Usa el teclado o instala el idioma.';
+  }
+  return 'El reconocimiento de voz no está disponible ahora. Puedes continuar escribiendo.';
+}
+
+const assistantStyles = StyleSheet.create({
+  screen: { flex: 1 },
+  header: {
+    minHeight: 76,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+  },
+  assistantMark: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCopy: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.2 },
+  presenceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  presenceDot: { width: 7, height: 7, borderRadius: 4 },
+  subtitle: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  contextBar: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+  },
+  contextText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  voicePanel: {
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    gap: 8,
+    borderBottomWidth: 1,
+  },
+  voiceLabel: { fontSize: 10, lineHeight: 14, fontWeight: '900', letterSpacing: 0.65 },
+  voiceActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  voiceChoice: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+  },
+  voiceChoiceText: { fontSize: 12, lineHeight: 17, fontWeight: '800' },
+  soundToggle: {
+    width: 42,
+    height: 42,
+    marginLeft: 'auto',
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  messages: { flex: 1 },
+  messagesContent: { paddingHorizontal: 14, paddingVertical: 18, gap: 13 },
+  messageRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+    paddingRight: 36,
+  },
+  userMessageRow: { justifyContent: 'flex-end', paddingRight: 0, paddingLeft: 44 },
+  messageAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  messageBubble: {
+    maxWidth: '90%',
+    borderRadius: 16,
+    borderBottomLeftRadius: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
+  messageText: { fontSize: 15, lineHeight: 22 },
+  listeningRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    paddingLeft: 39,
+    paddingVertical: 4,
+  },
+  listeningText: { fontSize: 13, lineHeight: 18, fontWeight: '800' },
+  composerPanel: {
+    gap: 9,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+  },
+  notice: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 11,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  noticeText: { flex: 1, fontSize: 12, lineHeight: 17 },
+  suggestions: { gap: 7, paddingRight: 8 },
+  suggestion: {
+    minHeight: 34,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: 17,
+    paddingHorizontal: 11,
+  },
+  suggestionText: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  micButton: {
+    width: 48,
+    height: 48,
+    borderWidth: 1,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  input: {
+    flex: 1,
+    minHeight: 48,
+    maxHeight: 108,
+    borderWidth: 1,
+    borderRadius: 15,
+    paddingHorizontal: 13,
+    paddingTop: 12,
+    paddingBottom: 10,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  sendButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  safetyText: { fontSize: 10, lineHeight: 14, textAlign: 'center', fontWeight: '600' },
+  launcherLayer: {
+    position: 'absolute',
+    right: 14,
+    zIndex: 700,
+    alignItems: 'flex-end',
+  },
+  launcher: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderWidth: 2,
+    borderRadius: 23,
+    paddingHorizontal: 15,
+    boxShadow: '0 7px 20px rgba(7, 20, 16, 0.2)',
+    elevation: 8,
+  },
+  launcherText: { fontSize: 13, lineHeight: 18, fontWeight: '900' },
+});

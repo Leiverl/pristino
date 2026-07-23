@@ -14,6 +14,27 @@ Aplicación Expo 57 y React Native 0.86 para captura en planta, operación sin c
 
 La barra inferior contiene `Resumen`, `Inspección`, `Sanidad`, `Expediente` y `Perfil`. La navegación autenticada se controla por estado dentro de `App.tsx`; no usa Expo Router.
 
+## Copiloto Pristino
+
+El botón flotante `Copiloto` abre un asistente contextual que funciona sin claves ni API de pago:
+
+- Chat escrito y dictado en español.
+- Respuestas habladas con perfil de voz femenina o masculina.
+- Resumen del lote, semáforos, laboratorio, sanidad, reportes y sincronización.
+- Selección de lote y navegación a las cinco secciones.
+- Preparación de borradores de inspección y sanidad mediante instrucciones naturales.
+
+El asistente no envía formularios ni crea registros automáticamente. Prepara los campos y abre la sección correspondiente para que el usuario revise y confirme. La preferencia de voz se guarda en SecureStore.
+
+`expo-speech-recognition` requiere un APK nativo. Si el dispositivo no tiene servicio de reconocimiento o necesita conexión para transcribir, el chat escrito y las respuestas habladas siguen disponibles. Ejemplos:
+
+```text
+¿Cómo está el semáforo?
+¿Qué falta para completar el lote?
+Prepara inspección con WSSV negativo, metabisulfito 42 y confianza 92.
+Prepara sanidad con temperatura 36,5, sin síntomas, sin heridas y apto.
+```
+
 ## Configuración del API
 
 `App.tsx` usa `EXPO_PUBLIC_API_URL` cuando está definida y, en caso contrario, usa el endpoint Railway actual como valor predeterminado. Para cambiar de entorno, define una URL accesible desde el dispositivo:
@@ -81,5 +102,6 @@ Antes de distribuir un APK, verifica en un dispositivo físico:
 5. Sincronización sin duplicados.
 6. Laboratorio sandbox y actualización del semáforo.
 7. Apertura del reporte público y del PDF firmado.
+8. Permiso de micrófono, dictado, voz femenina/masculina y preparación de ambos formularios con el Copiloto.
 
 Consulta también [ML](../../ml/README.md) y [laboratorio sandbox](../../docs/LABORATORY_SANDBOX.md).
