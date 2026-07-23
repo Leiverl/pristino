@@ -20,7 +20,7 @@ dist/
 credentials.json
 
 # Local ML tooling, datasets and generated artifacts are not needed by mobile.
-ml/
+/ml/
 
 # Non-mobile local artifacts.
 entregables/
