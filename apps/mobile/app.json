@@ -9,13 +9,14 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "Pristino necesita acceso a la camara para capturar fotos del lote en planta."
+        "NSCameraUsageDescription": "Pristino necesita acceso a la camara para capturar y analizar muestras del lote."
       }
     },
     "android": {
       "package": "com.leiverl.pristino",
       "permissions": [
-        "CAMERA"
+        "CAMERA",
+        "android.permission.CAMERA"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -40,11 +41,11 @@
       ],
       "expo-asset"
     ],
+    "owner": "leiverlz1",
     "extra": {
       "eas": {
-        "projectId": "1165cc6f-c0d8-4d8b-98a6-f5cba126ce10"
+        "projectId": "ac339513-b002-4fd0-b214-3ecf5ff3ddbc"
       }
-    },
-    "owner": "leiverl"
+    }
   }
 }
