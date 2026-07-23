@@ -37,6 +37,9 @@ apps/dashboard/node_modules/
 apps/mobile/.expo/
 apps/mobile/.expo-shared/
 apps/mobile/web-build/
+# Generated locally by Expo/Android Studio; EAS regenerates it on Linux.
+apps/mobile/android/
+apps/mobile/ios/
 backend/apps/api/dist/
 backend/apps/worker/dist/
 *.log
