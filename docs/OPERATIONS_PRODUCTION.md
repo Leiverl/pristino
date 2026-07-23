@@ -1,6 +1,6 @@
 # Operacion de produccion de Pristino
 
-Este documento convierte el despliegue actual en una operacion repetible. No sustituye configuracion real de Railway, Supabase, Cloudinary, Vercel o un proveedor de monitoreo.
+Este documento convierte el despliegue actual en una operacion repetible. No sustituye configuracion real de Railway, Supabase, Cloudinary, Vercel o un proveedor de monitoreo. El APK se compila actualmente desde el proyecto Expo `@leiverlz1/pristino`.
 
 ## 1. Separacion de entornos
 

@@ -1,20 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { CameraView as ExpoCameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
-import { NitroModules } from 'react-native-nitro-modules';
-import { useRunOnJS } from 'react-native-worklets-core';
-import {
-  Camera as VisionCamera,
-  runAtTargetFps,
-  useCameraDevice,
-  useCameraPermission,
-  useFrameProcessor,
-} from 'react-native-vision-camera';
-import { useResizePlugin } from 'vision-camera-resize-plugin';
-import { useTensorflowModel } from 'react-native-fast-tflite';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AccessibilityInfo,
@@ -75,8 +64,6 @@ type ThemeMode = 'light' | 'dark';
 type ToastTone = 'success' | 'error' | 'info';
 type ToastState = { id: number; message: string; tone: ToastTone };
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
-
-const liveWssvModelAsset = require('./assets/models/wssv-yolo11n-cls-224-fp32.tflite');
 
 type User = {
   id: string;
@@ -456,20 +443,15 @@ function PristinoApp() {
   const { colors, mode, styles } = useTheme();
   const insets = useSafeAreaInsets();
   const inferenceAvailability = getInferenceAvailability();
-  const cameraRef = useRef<VisionCamera | null>(null);
-  const webCameraRef = useRef<ExpoCameraView | null>(null);
-  const [useExpoCameraFallback, setUseExpoCameraFallback] = useState(false);
+  const cameraRef = useRef<CameraView | null>(null);
   const busyRef = useRef(false);
   const toastIdRef = useRef(0);
   const inspectionRequestIdRef = useRef(Crypto.randomUUID());
   const draftPhotoIdRef = useRef<string | null>(null);
   const traceRequestRef = useRef(0);
   const usersRequestRef = useRef(0);
-  const { hasPermission: hasVisionCameraPermission, requestPermission: requestVisionCameraPermission } = useCameraPermission();
-  const [webCameraPermission, requestWebCameraPermission] = useCameraPermissions();
-  const hasCameraPermission = Platform.OS === 'web'
-    ? Boolean(webCameraPermission?.granted)
-    : hasVisionCameraPermission;
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const hasCameraPermission = Boolean(cameraPermission?.granted);
   const [isPending, setIsPending] = useState(false);
   const { width } = useWindowDimensions();
   const isCompact = width < 600;
@@ -774,7 +756,6 @@ function PristinoApp() {
   function openCamera() {
     clearMessages();
     setCameraReviewPhoto(null);
-    setUseExpoCameraFallback(false);
     setShowCamera(true);
   }
 
@@ -900,23 +881,11 @@ function PristinoApp() {
 
     runAction(async () => {
       try {
-        if (Platform.OS === 'web' || useExpoCameraFallback) {
-          if (!webCameraRef.current) {
-            throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
-          }
-          const result = await webCameraRef.current.takePictureAsync({ quality: 0.82 });
-          setCameraReviewPhoto(result);
-        } else {
-          if (!cameraRef.current) {
-            throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
-          }
-          const result = await cameraRef.current.takePhoto({ flash: 'off' });
-          setCameraReviewPhoto({
-            uri: result.path.startsWith('file://') ? result.path : `file://${result.path}`,
-            width: result.width,
-            height: result.height,
-          });
+        if (!cameraRef.current) {
+          throw new Error('La cámara aún no está lista. Espera un momento e intenta de nuevo.');
         }
+        const result = await cameraRef.current.takePictureAsync({ quality: 0.82 });
+        setCameraReviewPhoto(result);
       } catch (captureError) {
         handleError(captureError);
       }
@@ -1566,16 +1535,12 @@ function PristinoApp() {
                       {canWrite && inspectionStage === 'photo' ? (
                         <Card code="02 / EVIDENCIA" title="Captura y confirma la fotografía">
                           <SelectedLotStrip lot={selectedLot} />
-                          {Platform.OS === 'web' && !webCameraPermission ? (
+                          {!cameraPermission ? (
                             <ActivityIndicator color={colors.coral} accessibilityLabel="Consultando permiso de cámara" />
                           ) : !hasCameraPermission ? (
                             <ActionButton
                               label="Permitir acceso a cámara"
-                              onPress={() =>
-                                void (Platform.OS === 'web'
-                                  ? requestWebCameraPermission()
-                                  : requestVisionCameraPermission())
-                              }
+                              onPress={() => void requestCameraPermission()}
                               reduceMotion={reduceMotion}
                             />
                           ) : (
@@ -2195,9 +2160,6 @@ function PristinoApp() {
       <CameraCaptureModal
         visible={showCamera}
         cameraRef={cameraRef}
-        webCameraRef={webCameraRef}
-        useExpoCameraFallback={useExpoCameraFallback}
-        onUseExpoCameraFallback={() => setUseExpoCameraFallback(true)}
         reviewPhoto={cameraReviewPhoto}
         isPending={isPending}
         reduceMotion={reduceMotion}
@@ -3279,114 +3241,9 @@ function SelectedLotStrip({ lot }: { lot: Lot | null }) {
   );
 }
 
-function LiveWssvCamera({
-  cameraRef,
-  isActive,
-  onUnavailable,
-}: {
-  cameraRef: { current: VisionCamera | null };
-  isActive: boolean;
-  onUnavailable: () => void;
-}) {
-  const { colors, styles } = useTheme();
-  const device = useCameraDevice('back');
-  const { resize } = useResizePlugin();
-  const tensorflow = useTensorflowModel(liveWssvModelAsset, []);
-  const boxedModel = useMemo(
-    () => (tensorflow.state === 'loaded' ? NitroModules.box(tensorflow.model) : undefined),
-    [tensorflow],
-  );
-  const [reading, setReading] = useState<{ healthy: number; wssv: number } | null>(null);
-  const reportReading = useRunOnJS((healthy: number, wssv: number) => {
-    if (!Number.isFinite(healthy) || !Number.isFinite(wssv)) return;
-    setReading((current) => {
-      if (
-        current &&
-        Math.abs(current.healthy - healthy) < 0.02 &&
-        Math.abs(current.wssv - wssv) < 0.02
-      ) {
-        return current;
-      }
-      return { healthy, wssv };
-    });
-  }, []);
-
-  const frameProcessor = useFrameProcessor(
-    (frame) => {
-      'worklet';
-      if (!boxedModel) return;
-
-      runAtTargetFps(2, () => {
-        'worklet';
-        try {
-          const resized = resize(frame, {
-            scale: { width: 224, height: 224 },
-            pixelFormat: 'rgb',
-            dataType: 'float32',
-          });
-          const input = resized.buffer.slice(
-            resized.byteOffset,
-            resized.byteOffset + resized.byteLength,
-          ) as ArrayBuffer;
-          const outputs = boxedModel.unbox().runSync([input]);
-          const probabilities = new Float32Array(outputs[0]);
-          if (probabilities.length !== 2) return;
-          reportReading(probabilities[0], probabilities[1]);
-        } catch {
-          // The captured-photo flow remains available when a device cannot process live frames.
-        }
-      });
-    },
-    [boxedModel, reportReading, resize],
-  );
-
-  useEffect(() => {
-    if (device) return;
-    const fallbackTimer = setTimeout(onUnavailable, 1200);
-    return () => clearTimeout(fallbackTimer);
-  }, [device, onUnavailable]);
-
-  if (!device) {
-    return (
-      <View style={styles.cameraUnavailable}>
-        <Text style={styles.cameraUnavailableText}>No se encontró una cámara disponible.</Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.cameraLiveSurface}>
-      <VisionCamera
-        ref={cameraRef}
-        style={styles.cameraFullscreen}
-        device={device}
-        isActive={isActive}
-        photo
-        pixelFormat="rgb"
-        frameProcessor={frameProcessor}
-      />
-      <View style={styles.liveReadingPill} pointerEvents="none">
-        {reading ? (
-          <>
-            <View style={[styles.liveReadingSignal, { backgroundColor: reading.wssv >= reading.healthy ? colors.trafficRed : colors.kelp }]} />
-            <Text style={styles.liveReadingText}>WSSV {formatPercentage(reading.wssv)}</Text>
-            <Text style={styles.liveReadingDivider}>/</Text>
-            <Text style={styles.liveReadingText}>Saludable {formatPercentage(reading.healthy)}</Text>
-          </>
-        ) : (
-          <Text style={styles.liveReadingText}>Preparando lectura en vivo</Text>
-        )}
-      </View>
-    </View>
-  );
-}
-
 function CameraCaptureModal({
   visible,
   cameraRef,
-  webCameraRef,
-  useExpoCameraFallback,
-  onUseExpoCameraFallback,
   reviewPhoto,
   isPending,
   reduceMotion,
@@ -3396,10 +3253,7 @@ function CameraCaptureModal({
   onConfirm,
 }: {
   visible: boolean;
-  cameraRef: { current: VisionCamera | null };
-  webCameraRef: { current: ExpoCameraView | null };
-  useExpoCameraFallback: boolean;
-  onUseExpoCameraFallback: () => void;
+  cameraRef: { current: CameraView | null };
   reviewPhoto: CapturedPhoto | null;
   isPending: boolean;
   reduceMotion: boolean;
@@ -3432,15 +3286,7 @@ function CameraCaptureModal({
             accessibilityLabel="Fotografía capturada para revisión"
           />
         ) : (
-          Platform.OS === 'web' || useExpoCameraFallback ? (
-            <ExpoCameraView ref={webCameraRef} style={styles.cameraFullscreen} facing="back" />
-          ) : (
-            <LiveWssvCamera
-              cameraRef={cameraRef}
-              isActive={visible}
-              onUnavailable={onUseExpoCameraFallback}
-            />
-          )
+          <CameraView ref={cameraRef} style={styles.cameraFullscreen} facing="back" />
         )}
         <View pointerEvents="none" style={styles.cameraContrastLayer} />
         {!isReviewing ? <View pointerEvents="none" style={styles.cameraGuideFullscreen} /> : null}
@@ -4968,9 +4814,6 @@ function createStyles(colors: ThemeColors) {
   cameraGuide: { position: 'absolute', top: '5%', left: '16%', width: '68%', aspectRatio: 1, borderWidth: 1, borderColor: colors.saltMuted },
   cameraModal: { flex: 1, backgroundColor: colors.harborDeep },
   cameraFullscreen: { ...StyleSheet.absoluteFill },
-  cameraLiveSurface: { ...StyleSheet.absoluteFill },
-  cameraUnavailable: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 28 },
-  cameraUnavailableText: { color: colors.salt, fontSize: 15, lineHeight: 22, textAlign: 'center', fontWeight: '700' },
   cameraReviewImage: { ...StyleSheet.absoluteFill, resizeMode: 'cover' },
   cameraContrastLayer: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(5, 20, 20, 0.2)' },
   cameraGuideFullscreen: {
@@ -4999,23 +4842,6 @@ function createStyles(colors: ThemeColors) {
   cameraTopTitle: { color: colors.salt, fontSize: 17, lineHeight: 22, fontWeight: '800' },
   cameraTopText: { color: 'rgba(255, 255, 255, 0.84)', fontSize: 12, lineHeight: 17, fontWeight: '600' },
   cameraBottomDock: { marginTop: 'auto', paddingHorizontal: 22, alignItems: 'center' },
-  liveReadingPill: {
-    position: 'absolute',
-    bottom: 126,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(5, 20, 20, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  liveReadingSignal: { width: 8, height: 8, borderRadius: 4 },
-  liveReadingText: { color: colors.salt, fontSize: 12, lineHeight: 16, fontWeight: '800' },
-  liveReadingDivider: { color: 'rgba(255, 255, 255, 0.5)', fontSize: 12, lineHeight: 16 },
   cameraShutter: {
     width: 76,
     height: 76,

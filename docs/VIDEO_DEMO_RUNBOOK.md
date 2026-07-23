@@ -27,7 +27,7 @@ El script prepara `DEMO-LOTE-001` con inspeccion, sanidad, laboratorio ficticio,
 
 ## 3. Recorrido de app movil
 
-1. Usar el APK EAS nativo, no Expo Go, para incluir camara, SQLite y TFLite.
+1. Usar el APK EAS nativo para incluir camara a pantalla completa, SQLite y analisis TFLite de la fotografia confirmada.
 2. Iniciar sesion como Supervisor, abrir `Inspeccion` y elegir `DEMO-LOTE-003`.
 3. Capturar una foto, revisar el resultado WSSV o completar el fallback manual, y enviar la inspeccion.
 4. Abrir `Expediente`, generar el reporte y emitir el resultado ficticio de laboratorio.

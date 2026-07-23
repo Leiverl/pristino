@@ -17,7 +17,7 @@ La aplicación móvil incluye un artefacto WSSV para demostrar el flujo completo
 | SHA-256 | `85ef0dc5144a0dfb4f680b41f555479c27e28948355e7a7a22278760ff6c7598` |
 | Estado de confianza | `validated: false`, enviado como `MODEL_UNVALIDATED` |
 
-La app implementa carga nativa, preparacion de imagen, inferencia, lectura de probabilidades, resultado inconcluso, fallback manual, persistencia offline y envio al API. El modelo no localiza ni cuenta lesiones: ese dato permanece como una observacion manual. Expo Go no incluye el runtime TFLite; la prueba requiere el APK nativo.
+La app implementa captura con Expo Camera, preparacion de la imagen confirmada, inferencia local, lectura de probabilidades, resultado inconcluso, fallback manual, persistencia offline y envio al API. El modelo no localiza ni cuenta lesiones: ese dato permanece como una observacion manual. Expo Go no incluye el runtime TFLite; la prueba del modelo requiere el APK nativo.
 
 El checkpoint recibido se convirtio y comparo contra TFLite con una entrada determinista; la diferencia maxima fue `4.17e-7`. Aun faltan el manifiesto de entrenamiento, fingerprint verificable del dataset, metricas reproducibles, cohorte externa PCR, validacion en dispositivo y aprobacion cientifica. La licencia embebida no fue declarada en el checkpoint recibido y debe verificarse antes de distribucion comercial.
 
@@ -87,6 +87,10 @@ Cada concentración debe proceder de una medición analítica trazable. La estim
 ```
 
 No hay actualmente un artefacto de metabisulfito integrado en mobile.
+
+## Estado de integracion
+
+Actualizado el 22 de julio de 2026: el APK integra el clasificador indicado en la tabla inicial y lo ejecuta despues de confirmar la fotografia. La camara usa exclusivamente `expo-camera`; no ejecuta inferencia continua sobre la previsualizacion. La integracion tecnica no cambia su nivel de confianza: los resultados enviados al API conservan procedencia de modelo no validado y requieren validacion cientifica antes de cualquier uso diagnostico, regulatorio o comercial definitivo.
 
 ## Criterios para publicar un modelo
 

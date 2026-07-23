@@ -12,7 +12,7 @@ Plataforma de control preexportacion y trazabilidad sanitaria para lotes de cama
 | API | [pristino-production.up.railway.app](https://pristino-production.up.railway.app) | `GET /health` |
 | Worker | [pristino-worker-production.up.railway.app](https://pristino-worker-production.up.railway.app) | `GET /health` |
 | Reporte publico | `/public/report/[hash]` en el dashboard | Snapshot de solo lectura |
-| APK Android | [Expo EAS](https://expo.dev/accounts/leiverl/projects/pristino/builds) | Perfil interno `preview` |
+| APK Android | [Expo EAS](https://expo.dev/accounts/leiverlz1/projects/pristino/builds) | Perfil interno `preview` de la cuenta actual |
 
 ## Credenciales de demostracion
 
@@ -31,6 +31,7 @@ Estas cuentas pertenecen exclusivamente al entorno DEMO. Deben eliminarse o rota
 - Cinco secciones: Resumen, Inspeccion, Sanidad, Expediente y Perfil.
 - Captura con camara, persistencia local y sincronizacion con identificadores idempotentes.
 - Cola SQLite aislada por usuario, empresa y origen del API.
+- Camara Expo a pantalla completa, revision antes de confirmar la evidencia y analisis WSSV local de la foto confirmada.
 - Inferencia WSSV on-device con YOLO11n-cls TFLite, clasificacion binaria `224x224` y probabilidades locales.
 - Resultado editable y fallback manual cuando el runtime o la prediccion no estan disponibles.
 - Procedencia `MODEL_UNVALIDATED`; nunca se registra como modelo cientificamente validado.
@@ -164,7 +165,7 @@ cd apps/mobile
 npx eas build --profile preview --platform android
 ```
 
-El perfil `preview` genera un APK interno, incrementa `versionCode` e inyecta el API Railway. El modulo TFLite requiere una compilacion nativa; **Expo Go no sirve para validar WSSV**.
+El perfil `preview` genera un APK interno, incrementa `versionCode` e inyecta el API Railway. El modulo TFLite requiere una compilacion nativa; **Expo Go no sirve para validar el analisis WSSV**. EAS regenera el proyecto Android en Linux y no utiliza la carpeta `apps/mobile/android` generada localmente.
 
 ## Despliegue
 

@@ -7,7 +7,7 @@ El piloto valida la operacion movil; no valida cientificamente WSSV ni reemplaza
 - Tres dispositivos Android fisicos de fabricantes o gamas distintas.
 - Una version actual y una version anterior de Android soportada por el equipo piloto.
 - Red Wi-Fi, datos moviles y escenario sin internet.
-- APK EAS nativo. Expo Go no cuenta para validar camara, SQLite, SecureStore ni TFLite.
+- APK EAS nativo. Expo Go permite revisar la camara, pero no cuenta para validar SQLite, SecureStore ni el runtime TFLite del APK.
 
 ## Escenarios obligatorios por dispositivo
 

@@ -55,3 +55,7 @@ Los valores opcionales enviados por el usuario permiten controlar la demostracio
 | Uso | Demo y QA | Operacion contractual |
 
 Consulta [RAILWAY_REGULATORY_LAB_DEPLOY.md](RAILWAY_REGULATORY_LAB_DEPLOY.md) antes de habilitar el canal real.
+
+## Estado actual
+
+Actualizado el 22 de julio de 2026: el sandbox es el flujo activo para presentaciones y pruebas DEMO. No necesita `LAB_WEBHOOK_SECRET` ni `LAB_ALLOWED_ACCREDITATIONS`; esas variables se reservan exclusivamente para el canal externo firmado de un laboratorio real.
