@@ -1,0 +1,43 @@
+# Dependencies and generated output are recreated by EAS.
+node_modules/
+coverage/
+dist/
+.turbo/
+.git/
+.codex-tmp/
+
+# Local configuration and credentials.
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+credentials.json
+
+# Local ML tooling, datasets and generated artifacts are not needed by mobile.
+ml/
+
+# Non-mobile local artifacts.
+entregables/
+marketing/
+*.docx
+*.pdf
+INNOVA26_*.txt
+GUIA_EJECUCION_LOCAL_PRISTINO.md
+guia.md
+
+# Generated application folders.
+apps/dashboard/.next/
+apps/dashboard/node_modules/
+apps/mobile/.expo/
+apps/mobile/.expo-shared/
+apps/mobile/web-build/
+backend/apps/api/dist/
+backend/apps/worker/dist/
+*.log
+.uploads/
