@@ -294,6 +294,7 @@ export function DashboardShell() {
     setInspections([]);
     setSelectedLotId('');
     setLotTrace(null);
+    setLoginForm({ email: '', password: '' });
     setLotDetailError(null);
     setLotDetailSuccess(null);
     setReportLinks({});
@@ -779,7 +780,7 @@ export function DashboardShell() {
               <p>Use las credenciales asignadas por la administración de su operación.</p>
             </header>
 
-            <form onSubmit={handleAuthSubmit} aria-busy={isPending}>
+            <form onSubmit={handleAuthSubmit} aria-busy={isPending} autoComplete="off">
               <fieldset className="form-grid form-grid--single" disabled={isPending}>
                 <Field
                   label="Correo electrónico"
@@ -794,7 +795,7 @@ export function DashboardShell() {
                   label="Contraseña"
                   name="password"
                   type="password"
-                  autoComplete="current-password"
+                  autoComplete="off"
                   required
                   value={loginForm.password}
                   onChange={(value) => setLoginForm((current) => ({ ...current, password: value }))}
