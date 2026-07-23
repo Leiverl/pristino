@@ -30,6 +30,7 @@
     "prisma:seed": "npm run seed --workspace @pristino/prisma",
     "prisma:verify:fresh": "node scripts/verify-fresh-migrations.mjs",
     "demo:seed": "node scripts/seed-demo.mjs",
+    "demo:reset": "node scripts/seed-demo.mjs --reset",
     "smoke:production": "node scripts/production-smoke.mjs",
     "ops:readiness": "node scripts/operational-readiness.mjs",
     "field:verify": "node scripts/validate-field-pilot.mjs",

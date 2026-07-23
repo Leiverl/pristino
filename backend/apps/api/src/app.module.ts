@@ -9,6 +9,7 @@ import { BlockchainModule } from './blockchain/blockchain.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { CompaniesModule } from './companies/companies.module';
+import { DemoModule } from './demo/demo.module';
 import { InspectionsModule } from './inspections/inspections.module';
 import { LotsModule } from './lots/lots.module';
 import { MarketRulesModule } from './market-rules/market-rules.module';
@@ -34,6 +35,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     AuthModule,
     UsersModule,
     CompaniesModule,
+    DemoModule,
     LotsModule,
     MarketRulesModule,
     PhotosModule,

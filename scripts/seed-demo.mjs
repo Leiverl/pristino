@@ -2,6 +2,9 @@ import { randomUUID } from 'crypto';
 
 const apiBaseUrl = validateLocalApi(process.env.DEMO_API_BASE_URL);
 const bootstrapSecret = process.env.DEMO_BOOTSTRAP_SECRET;
+const resetRequested =
+  process.argv.includes('--reset') ||
+  ['1', 'true', 'yes'].includes((process.env.DEMO_RESET ?? '').toLowerCase());
 
 const users = {
   admin: {
@@ -98,6 +101,14 @@ const lotDefinitions = [
 ];
 
 const token = await getAdminToken();
+if (resetRequested) {
+  const reset = await request('/demo/reset', {
+    token,
+    method: 'POST',
+    body: { confirmation: 'RESET_PRISTINO_DEMO' },
+  });
+  console.log(`Demo reset completed: ${reset.deleted.lots} lot(s) removed.`);
+}
 const company = await ensureCompany(token);
 const existingUsers = await request('/users', { token });
 const supervisor = await ensureUser(token, existingUsers, users.supervisor, company.id);
