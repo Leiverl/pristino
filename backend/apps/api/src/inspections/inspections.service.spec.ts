@@ -195,9 +195,12 @@ describe('InspectionsService provenance', () => {
       labVerifiedById: null,
     });
     expect(updateInput.data.labConfirmedAt).toEqual(expect.any(Date));
-    expect((updateInput.data.labConfirmedAt as Date).getTime()).toBeLessThanOrEqual(
-      Date.now() - 4_000,
-    );
+    expect(
+      (updateInput.data.labConfirmedAt as Date).getTime(),
+    ).toBeGreaterThan(new Date('2026-07-17T07:00:00.000Z').getTime());
+    expect(
+      (updateInput.data.labConfirmedAt as Date).getTime(),
+    ).toBeLessThanOrEqual(Date.now());
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
   });
 

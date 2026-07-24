@@ -12,6 +12,7 @@ import {
   ResultSource,
   Role,
 } from '@prisma/client';
+import { createEvidenceTimestamp } from '../common/evidence-timestamp';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { SemaphoreService } from '../semaphore/semaphore.service';
@@ -289,13 +290,9 @@ export class InspectionsService {
       );
     }
 
-    // The database validates signed evidence against its own clock. Use a
-    // small safety margin, but never predate the inspection it confirms.
     const labConfirmedAt = labConfirmed
       ? context.source === LabResultSource.SIGNED_WEBHOOK
-        ? new Date(
-            Math.max(Date.now() - 5_000, inspection.conductedAt.getTime()),
-          )
+        ? await createEvidenceTimestamp(inspection.conductedAt)
         : new Date()
       : null;
 

@@ -14,6 +14,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
+import { createEvidenceTimestamp } from '../common/evidence-timestamp';
 import type { AuthenticatedUser } from '../common/types/authenticated-request.type';
 import { InspectionsService } from '../inspections/inspections.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -37,10 +38,8 @@ export class WebhooksService {
       requestUser,
     );
     const nonce = randomUUID();
-    // PostgreSQL also validates these timestamps while writing the immutable
-    // evidence. Keep them after the inspection while safely behind its clock.
-    const now = new Date(
-      Math.max(Date.now() - 5_000, inspection.conductedAt.getTime()),
+    const now = (
+      await createEvidenceTimestamp(inspection.conductedAt)
     ).toISOString();
     const certificateReference = `SANDBOX-${Date.now()}-${nonce.slice(0, 8)}`;
     const certificateDocument = JSON.stringify({
