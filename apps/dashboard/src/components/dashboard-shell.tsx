@@ -197,6 +197,26 @@ type SectionTab = 'resumen' | 'lotes' | 'evidencia' | 'mercados' | 'administraci
 const TOKEN_STORAGE_KEY = 'pristino_dashboard_token';
 const REFRESH_TOKEN_STORAGE_KEY = 'pristino_dashboard_refresh_token';
 const SESSION_EXPIRED_EVENT = 'pristino:session-expired';
+const DEMO_ACCOUNTS = [
+  {
+    role: 'Administrador',
+    scope: 'Acceso completo',
+    email: 'administrador@gmail.com',
+    password: 'Admin123!',
+  },
+  {
+    role: 'Supervisor',
+    scope: 'Operación e inspecciones',
+    email: 'supervisor@gmail.com',
+    password: 'Supervisor123!',
+  },
+  {
+    role: 'Importador',
+    scope: 'Consulta y trazabilidad',
+    email: 'importador@gmail.com',
+    password: 'Importador123!',
+  },
+] as const;
 let refreshPromise: Promise<AuthResponse | null> | null = null;
 
 const defaultLotForm = {
@@ -780,10 +800,18 @@ export function DashboardShell() {
 
           <section className="auth-panel" aria-labelledby="auth-title">
             <header className="auth-panel__header">
-              <p className="manifest-code">Acceso restringido</p>
+              <p className="manifest-code">Demostración para jurado</p>
               <h2 id="auth-title">Terminal de operaciones</h2>
-              <p>Use las credenciales asignadas por la administración de su operación.</p>
+              <p>Seleccione un perfil demo o escriba las credenciales de su organización.</p>
             </header>
+
+            <DemoAccountSelector
+              onSelect={(account) => {
+                setLoginForm({ email: account.email, password: account.password });
+                setLoginFormVersion((current) => current + 1);
+                setSuccess(`Acceso ${account.role.toLowerCase()} cargado. Presione “Abrir manifiesto”.`);
+              }}
+            />
 
             <form
               key={loginFormVersion}
@@ -1545,6 +1573,48 @@ function LotTraceDetail({
         </div>
       </div>
     </PanelCard>
+  );
+}
+
+function DemoAccountSelector({
+  onSelect,
+}: {
+  onSelect: (account: (typeof DEMO_ACCOUNTS)[number]) => void;
+}) {
+  return (
+    <section className="demo-access" aria-labelledby="demo-access-title">
+      <div className="demo-access__head">
+        <div>
+          <p className="manifest-code">Acceso inmediato</p>
+          <h3 id="demo-access-title">Credenciales de prueba</h3>
+        </div>
+        <span className="demo-access__badge">DEMO</span>
+      </div>
+      <div className="demo-access__accounts">
+        {DEMO_ACCOUNTS.map((account) => (
+          <button
+            key={account.email}
+            className="demo-account"
+            type="button"
+            onClick={() => onSelect(account)}
+            aria-label={`Usar acceso de ${account.role}`}
+          >
+            <span className="demo-account__identity">
+              <strong>{account.role}</strong>
+              <small>{account.scope}</small>
+            </span>
+            <span className="demo-account__credentials">
+              <code>{account.email}</code>
+              <code>{account.password}</code>
+            </span>
+            <span className="demo-account__action">Usar</span>
+          </button>
+        ))}
+      </div>
+      <p className="demo-access__note">
+        Datos ficticios preparados exclusivamente para la presentación de Pristino.
+      </p>
+    </section>
   );
 }
 

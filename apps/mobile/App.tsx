@@ -70,6 +70,27 @@ type ToastTone = 'success' | 'error' | 'info';
 type ToastState = { id: number; message: string; tone: ToastTone };
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
+const DEMO_ACCOUNTS = [
+  {
+    role: 'Administrador',
+    scope: 'Acceso completo',
+    email: 'administrador@gmail.com',
+    password: 'Admin123!',
+  },
+  {
+    role: 'Supervisor',
+    scope: 'Operación de campo',
+    email: 'supervisor@gmail.com',
+    password: 'Supervisor123!',
+  },
+  {
+    role: 'Importador',
+    scope: 'Consulta de trazabilidad',
+    email: 'importador@gmail.com',
+    password: 'Importador123!',
+  },
+] as const;
+
 type User = {
   id: string;
   email: string;
@@ -1461,8 +1482,62 @@ function PristinoApp() {
                   <View style={styles.authPrimary}>
                     <Card code="ACCESO" title="Ingreso de personal autorizado">
                       <Text style={styles.bodyText}>
-                        Ingresa con las credenciales asignadas por tu organización.
+                        Selecciona un acceso demo para la presentación o usa las credenciales
+                        asignadas por tu organización.
                       </Text>
+                      <View style={styles.demoAccess}>
+                        <View style={styles.demoAccessHeader}>
+                          <View style={styles.demoAccessTitleGroup}>
+                            <Text style={styles.demoAccessEyebrow}>ACCESO PARA JURADO</Text>
+                            <Text style={styles.demoAccessTitle}>Credenciales de prueba</Text>
+                          </View>
+                          <View style={styles.demoBadge}>
+                            <Text style={styles.demoBadgeText}>DEMO</Text>
+                          </View>
+                        </View>
+                        <View style={styles.demoAccountList}>
+                          {DEMO_ACCOUNTS.map((account) => (
+                            <Pressable
+                              key={account.email}
+                              style={({ pressed }) => [
+                                styles.demoAccount,
+                                pressed ? styles.demoAccountPressed : null,
+                              ]}
+                              onPress={() => {
+                                setLoginForm({
+                                  email: account.email,
+                                  password: account.password,
+                                });
+                                showToast(
+                                  `Acceso ${account.role.toLowerCase()} cargado.`,
+                                  'info',
+                                );
+                              }}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Usar acceso de ${account.role}`}
+                            >
+                              <View style={styles.demoAccountHead}>
+                                <View style={styles.demoAccountIdentity}>
+                                  <Text style={styles.demoAccountRole}>{account.role}</Text>
+                                  <Text style={styles.demoAccountScope}>{account.scope}</Text>
+                                </View>
+                                <View style={styles.demoUseBadge}>
+                                  <Text style={styles.demoUseBadgeText}>USAR</Text>
+                                </View>
+                              </View>
+                              <Text style={styles.demoCredential} selectable>
+                                {account.email}
+                              </Text>
+                              <Text style={styles.demoCredential} selectable>
+                                {account.password}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                        <Text style={styles.demoAccessNote}>
+                          Información ficticia preparada exclusivamente para demostrar Pristino.
+                        </Text>
+                      </View>
                       {!apiConfiguration.apiOrigin ? (
                         <View style={styles.serviceNotice} accessibilityRole="alert">
                           <Ionicons name="cloud-offline-outline" size={20} color={colors.trafficRed} />
@@ -4693,6 +4768,83 @@ function createStyles(colors: ThemeColors) {
   cardBody: { marginTop: 16, gap: 13 },
   bodyText: { color: colors.saltMuted, fontSize: 15, lineHeight: 23 },
   helpText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
+  demoAccess: {
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    borderRadius: 14,
+    backgroundColor: colors.harborDeep,
+    padding: 12,
+    gap: 10,
+  },
+  demoAccessHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  demoAccessTitleGroup: { flex: 1, gap: 2 },
+  demoAccessEyebrow: {
+    color: colors.coral,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  demoAccessTitle: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
+  demoBadge: {
+    borderWidth: 1,
+    borderColor: colors.kelpDeep,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  demoBadgeText: {
+    color: colors.kelp,
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  demoAccountList: { gap: 8 },
+  demoAccount: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 11,
+    backgroundColor: colors.petrol,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 3,
+  },
+  demoAccountPressed: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
+  demoAccountHead: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  demoAccountIdentity: { flex: 1 },
+  demoAccountRole: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '800' },
+  demoAccountScope: { color: colors.kelp, fontSize: 11, lineHeight: 15 },
+  demoUseBadge: {
+    borderRadius: 999,
+    backgroundColor: colors.harbor,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  demoUseBadgeText: {
+    color: colors.coral,
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  demoCredential: {
+    color: colors.saltMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
+  demoAccessNote: { color: colors.kelp, fontSize: 11, lineHeight: 16 },
   adminNotice: {
     borderLeftWidth: 2,
     borderLeftColor: colors.kelpDeep,
