@@ -21,8 +21,10 @@ describe('WebhooksService laboratory evidence', () => {
   const createEvent = jest.fn();
   const updateEvent = jest.fn();
   const createEvidence = jest.fn();
+  const bindingPreflight = jest.fn();
   const transaction = jest.fn((callback: (tx: unknown) => unknown) =>
     callback({
+      $queryRaw: bindingPreflight,
       webhookEvent: {
         findUnique,
         create: createEvent,
@@ -46,6 +48,23 @@ describe('WebhooksService laboratory evidence', () => {
     createEvent.mockResolvedValue({ id: 'event-1' });
     updateEvent.mockResolvedValue({ id: 'event-1' });
     createEvidence.mockResolvedValue({ id: 'evidence-1' });
+    bindingPreflight.mockResolvedValue([
+      {
+        eventExists: true,
+        eventTypeMatches: true,
+        eventPending: true,
+        payloadMatches: true,
+        inspectionExists: true,
+        sourceMatches: true,
+        webhookMatches: true,
+        confirmed: true,
+        confirmationAfterInspection: true,
+        confirmationNotFuture: true,
+        reportMatches: true,
+        certificateAfterInspection: true,
+        certificateNotFuture: true,
+      },
+    ]);
     applyLabResultInTransaction.mockResolvedValue({
       id: 'inspection-1',
       conductedAt: new Date('2026-07-17T07:00:00.000Z'),

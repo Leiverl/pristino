@@ -166,77 +166,91 @@ export class WebhooksService {
           );
         validateAgainstInspectionDate(dto, appliedResult.conductedAt);
 
-        const evidence = await tx.laboratoryEvidence.create({
-          data: {
-            inspectionId: dto.inspectionId,
-            webhookEventId: event.id,
-            laboratoryName: dto.laboratory.name,
-            laboratoryCountryCode: dto.laboratory.countryCode,
-            accreditationBody: dto.laboratory.accreditation?.body,
-            accreditationNumber: dto.laboratory.accreditation?.number,
-            accreditationScope: dto.laboratory.accreditation?.scope,
-            certificateRef: dto.certificate.reference,
-            certificateSha256: dto.certificate.sha256,
-            certificateIssuedAt: new Date(dto.certificate.issuedAt),
-            environment,
-            analyses: {
-              create: [
-                ...(dto.metabisulfite
-                  ? [
-                      {
-                        analyte: LaboratoryAnalyte.METABISULFITE,
-                        sampleId: dto.metabisulfite.sample.id,
-                        samplePart: dto.metabisulfite.sample.part,
-                        samplePartDetail: dto.metabisulfite.sample.partDetail,
-                        sampleCollectedAt: new Date(
-                          dto.metabisulfite.sample.collectedAt,
-                        ),
-                        sampleReceivedAt: dto.metabisulfite.sample.receivedAt
-                          ? new Date(dto.metabisulfite.sample.receivedAt)
-                          : undefined,
-                        analyzedAt: new Date(dto.metabisulfite.analyzedAt),
-                        methodType: dto.metabisulfite.method.type,
-                        methodCode: dto.metabisulfite.method.code,
-                        methodName: dto.metabisulfite.method.name,
-                        methodVersion: dto.metabisulfite.method.version,
-                        numericResult: dto.metabisulfite.value,
-                        concentrationUnit: dto.metabisulfite.unit,
-                        concentrationBasis: dto.metabisulfite.basis,
-                        limitOfDetection: dto.metabisulfite.limitOfDetection,
-                        limitOfQuantification:
-                          dto.metabisulfite.limitOfQuantification,
-                        uncertainty: dto.metabisulfite.uncertainty,
-                      },
-                    ]
-                  : []),
-                ...(dto.wssv
-                  ? [
-                      {
-                        analyte: LaboratoryAnalyte.WSSV,
-                        sampleId: dto.wssv.sample.id,
-                        samplePart: dto.wssv.sample.part,
-                        samplePartDetail: dto.wssv.sample.partDetail,
-                        sampleCollectedAt: new Date(
-                          dto.wssv.sample.collectedAt,
-                        ),
-                        sampleReceivedAt: dto.wssv.sample.receivedAt
-                          ? new Date(dto.wssv.sample.receivedAt)
-                          : undefined,
-                        analyzedAt: new Date(dto.wssv.analyzedAt),
-                        methodType: dto.wssv.method.type,
-                        methodCode: dto.wssv.method.code,
-                        methodName: dto.wssv.method.name,
-                        methodVersion: dto.wssv.method.version,
-                        booleanResult: dto.wssv.detected,
-                        targetGene: dto.wssv.targetGene,
-                        cycleThreshold: dto.wssv.cycleThreshold,
-                      },
-                    ]
-                  : []),
-              ],
+        if (environment === LaboratoryEnvironment.SANDBOX) {
+          await assertSandboxBindingReady(tx, dto, event.id);
+        }
+
+        let evidence;
+        try {
+          evidence = await tx.laboratoryEvidence.create({
+            data: {
+              inspectionId: dto.inspectionId,
+              webhookEventId: event.id,
+              laboratoryName: dto.laboratory.name,
+              laboratoryCountryCode: dto.laboratory.countryCode,
+              accreditationBody: dto.laboratory.accreditation?.body,
+              accreditationNumber: dto.laboratory.accreditation?.number,
+              accreditationScope: dto.laboratory.accreditation?.scope,
+              certificateRef: dto.certificate.reference,
+              certificateSha256: dto.certificate.sha256,
+              certificateIssuedAt: new Date(dto.certificate.issuedAt),
+              environment,
+              analyses: {
+                create: [
+                  ...(dto.metabisulfite
+                    ? [
+                        {
+                          analyte: LaboratoryAnalyte.METABISULFITE,
+                          sampleId: dto.metabisulfite.sample.id,
+                          samplePart: dto.metabisulfite.sample.part,
+                          samplePartDetail: dto.metabisulfite.sample.partDetail,
+                          sampleCollectedAt: new Date(
+                            dto.metabisulfite.sample.collectedAt,
+                          ),
+                          sampleReceivedAt: dto.metabisulfite.sample.receivedAt
+                            ? new Date(dto.metabisulfite.sample.receivedAt)
+                            : undefined,
+                          analyzedAt: new Date(dto.metabisulfite.analyzedAt),
+                          methodType: dto.metabisulfite.method.type,
+                          methodCode: dto.metabisulfite.method.code,
+                          methodName: dto.metabisulfite.method.name,
+                          methodVersion: dto.metabisulfite.method.version,
+                          numericResult: dto.metabisulfite.value,
+                          concentrationUnit: dto.metabisulfite.unit,
+                          concentrationBasis: dto.metabisulfite.basis,
+                          limitOfDetection: dto.metabisulfite.limitOfDetection,
+                          limitOfQuantification:
+                            dto.metabisulfite.limitOfQuantification,
+                          uncertainty: dto.metabisulfite.uncertainty,
+                        },
+                      ]
+                    : []),
+                  ...(dto.wssv
+                    ? [
+                        {
+                          analyte: LaboratoryAnalyte.WSSV,
+                          sampleId: dto.wssv.sample.id,
+                          samplePart: dto.wssv.sample.part,
+                          samplePartDetail: dto.wssv.sample.partDetail,
+                          sampleCollectedAt: new Date(
+                            dto.wssv.sample.collectedAt,
+                          ),
+                          sampleReceivedAt: dto.wssv.sample.receivedAt
+                            ? new Date(dto.wssv.sample.receivedAt)
+                            : undefined,
+                          analyzedAt: new Date(dto.wssv.analyzedAt),
+                          methodType: dto.wssv.method.type,
+                          methodCode: dto.wssv.method.code,
+                          methodName: dto.wssv.method.name,
+                          methodVersion: dto.wssv.method.version,
+                          booleanResult: dto.wssv.detected,
+                          targetGene: dto.wssv.targetGene,
+                          cycleThreshold: dto.wssv.cycleThreshold,
+                        },
+                      ]
+                    : []),
+                ],
+              },
             },
-          },
-        });
+          });
+        } catch (error) {
+          if (environment === LaboratoryEnvironment.SANDBOX) {
+            throw new BadRequestException(
+              `Sandbox laboratory persistence failed: ${classifyLaboratoryPersistenceError(error)}.`,
+            );
+          }
+          throw error;
+        }
 
         await tx.webhookEvent.update({
           where: { id: event.id },
@@ -280,6 +294,82 @@ export class WebhooksService {
 
     return { received: true, duplicate: true, eventId: event.id };
   }
+}
+
+type SandboxBindingChecks = {
+  eventExists: boolean;
+  eventTypeMatches: boolean;
+  eventPending: boolean;
+  payloadMatches: boolean;
+  inspectionExists: boolean;
+  sourceMatches: boolean;
+  webhookMatches: boolean;
+  confirmed: boolean;
+  confirmationAfterInspection: boolean;
+  confirmationNotFuture: boolean;
+  reportMatches: boolean;
+  certificateAfterInspection: boolean;
+  certificateNotFuture: boolean;
+};
+
+async function assertSandboxBindingReady(
+  tx: Prisma.TransactionClient,
+  dto: LabResultDto,
+  eventId: string,
+) {
+  const certificateIssuedAt = new Date(dto.certificate.issuedAt);
+  const rows = await tx.$queryRaw<SandboxBindingChecks[]>`
+    SELECT
+      event."id" IS NOT NULL AS "eventExists",
+      event."eventType" = 'lab.result' AS "eventTypeMatches",
+      event."processedAt" IS NULL AS "eventPending",
+      event."payload" ->> 'inspectionId' = ${dto.inspectionId} AS "payloadMatches",
+      inspection."id" IS NOT NULL AS "inspectionExists",
+      inspection."labResultSource" = 'SIGNED_WEBHOOK' AS "sourceMatches",
+      inspection."labWebhookEventId" = ${eventId} AS "webhookMatches",
+      inspection."labConfirmed" IS TRUE AS "confirmed",
+      inspection."labConfirmedAt"
+        >= inspection."conductedAt" - INTERVAL '1 millisecond'
+        AS "confirmationAfterInspection",
+      inspection."labConfirmedAt"
+        <= (clock_timestamp() AT TIME ZONE 'UTC')
+        AS "confirmationNotFuture",
+      inspection."labReportRef" = ${dto.certificate.reference}
+        AS "reportMatches",
+      ${certificateIssuedAt}
+        >= inspection."conductedAt" - INTERVAL '1 millisecond'
+        AS "certificateAfterInspection",
+      ${certificateIssuedAt}
+        <= (clock_timestamp() AT TIME ZONE 'UTC')
+        AS "certificateNotFuture"
+    FROM (SELECT 1) seed
+    LEFT JOIN "WebhookEvent" event ON event."id" = ${eventId}
+    LEFT JOIN "Inspection" inspection
+      ON inspection."id" = ${dto.inspectionId}
+  `;
+  const checks = rows[0];
+  const failed = checks
+    ? Object.entries(checks)
+        .filter(([, passed]) => !passed)
+        .map(([name]) => name)
+    : ['preflightUnavailable'];
+
+  if (failed.length > 0) {
+    throw new BadRequestException(
+      `Sandbox laboratory binding preflight failed: ${failed.join(', ')}.`,
+    );
+  }
+}
+
+function classifyLaboratoryPersistenceError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/Laboratory evidence is not bound/i.test(message)) {
+    return 'evidenceBindingTrigger';
+  }
+  if (/Analyses can only be added/i.test(message)) {
+    return 'analysisBindingTrigger';
+  }
+  return 'databasePersistence';
 }
 
 function validateAgainstInspectionDate(dto: LabResultDto, conductedAt: Date) {
