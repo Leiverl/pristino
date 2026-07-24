@@ -37,7 +37,7 @@ export class DemoService {
         inspections: {
           select: {
             laboratoryEvidence: {
-              select: { environment: true, webhookEventId: true },
+              select: { id: true, environment: true, webhookEventId: true },
             },
           },
         },
@@ -56,6 +56,13 @@ export class DemoService {
       lot.inspections.flatMap((inspection) =>
         inspection.laboratoryEvidence
           ? [inspection.laboratoryEvidence.webhookEventId]
+          : [],
+      ),
+    );
+    const laboratoryEvidenceIds = lots.flatMap((lot) =>
+      lot.inspections.flatMap((inspection) =>
+        inspection.laboratoryEvidence
+          ? [inspection.laboratoryEvidence.id]
           : [],
       ),
     );
@@ -87,6 +94,12 @@ export class DemoService {
       const anchors = await tx.blockchainAnchor.deleteMany({
         where: { id: { in: anchorIds }, reports: { none: {} } },
       });
+      const laboratoryAnalyses = await tx.laboratoryAnalysis.deleteMany({
+        where: { evidenceId: { in: laboratoryEvidenceIds } },
+      });
+      const laboratoryEvidence = await tx.laboratoryEvidence.deleteMany({
+        where: { id: { in: laboratoryEvidenceIds } },
+      });
       const inspections = await tx.inspection.deleteMany({
         where: { lotId: { in: lotIds } },
       });
@@ -108,6 +121,8 @@ export class DemoService {
         marketStatuses: marketStatuses.count,
         reports: reports.count,
         anchors: anchors.count,
+        laboratoryAnalyses: laboratoryAnalyses.count,
+        laboratoryEvidence: laboratoryEvidence.count,
         webhookEvents: webhookEvents.count,
       };
     });

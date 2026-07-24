@@ -12,6 +12,8 @@ describe('DemoService', () => {
     workerHealthRecord: { deleteMany: jest.fn() },
     report: { deleteMany: jest.fn() },
     blockchainAnchor: { deleteMany: jest.fn() },
+    laboratoryAnalysis: { deleteMany: jest.fn() },
+    laboratoryEvidence: { deleteMany: jest.fn() },
     inspection: { deleteMany: jest.fn() },
     photo: { deleteMany: jest.fn() },
     lot: { deleteMany: jest.fn() },
@@ -33,6 +35,8 @@ describe('DemoService', () => {
       tx.workerHealthRecord,
       tx.report,
       tx.blockchainAnchor,
+      tx.laboratoryAnalysis,
+      tx.laboratoryEvidence,
       tx.inspection,
       tx.photo,
       tx.lot,
@@ -62,6 +66,7 @@ describe('DemoService', () => {
         inspections: [
           {
             laboratoryEvidence: {
+              id: 'evidence-1',
               environment: LaboratoryEnvironment.SANDBOX,
               webhookEventId: 'event-1',
             },
@@ -82,6 +87,12 @@ describe('DemoService', () => {
     expect(tx.inspection.deleteMany).toHaveBeenCalledWith({
       where: { lotId: { in: ['lot-demo-1'] } },
     });
+    expect(tx.laboratoryAnalysis.deleteMany).toHaveBeenCalledWith({
+      where: { evidenceId: { in: ['evidence-1'] } },
+    });
+    expect(tx.laboratoryEvidence.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['evidence-1'] } },
+    });
     expect(tx.webhookEvent.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ['event-1'] } },
     });
@@ -99,6 +110,7 @@ describe('DemoService', () => {
         inspections: [
           {
             laboratoryEvidence: {
+              id: 'evidence-1',
               environment: LaboratoryEnvironment.PRODUCTION,
               webhookEventId: 'event-1',
             },
