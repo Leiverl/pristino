@@ -2135,8 +2135,6 @@ function PristinoApp() {
                         isTablet={isTablet}
                         emptyMessage="No hay lotes disponibles para consulta."
                       />
-                      <MarketRulesPanel rules={marketRules} isTablet={isTablet} />
-
                       {lastInspection ? <InspectionResult inspection={lastInspection} /> : null}
 
                       {traceLoading ? (
@@ -2286,6 +2284,8 @@ function PristinoApp() {
                       onLogout={handleLogout}
                       isPending={isPending}
                       canWrite={canWrite}
+                      marketRules={marketRules}
+                      isTablet={isTablet}
                       reduceMotion={reduceMotion}
                     />
                   ) : null}
@@ -2411,6 +2411,8 @@ function ProfileView({
   onLogout,
   isPending,
   canWrite,
+  marketRules,
+  isTablet,
   reduceMotion,
 }: {
   me: User;
@@ -2419,6 +2421,8 @@ function ProfileView({
   onLogout: () => void;
   isPending: boolean;
   canWrite: boolean;
+  marketRules: MarketRule[];
+  isTablet: boolean;
   reduceMotion: boolean;
 }) {
   const { styles } = useTheme();
@@ -2460,6 +2464,7 @@ function ProfileView({
           )}
         </View>
       </Card>
+      <MarketRulesPanel rules={marketRules} isTablet={isTablet} />
       <ActionButton
         label="Cerrar sesión"
         onPress={onLogout}
