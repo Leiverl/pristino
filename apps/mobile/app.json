@@ -22,7 +22,7 @@
         "RECORD_AUDIO"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#0A2923",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground-pristino.png",
         "monochromeImage": "./assets/android-icon-monochrome-pristino.png"
       },

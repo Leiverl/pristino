@@ -105,37 +105,49 @@ const wordmarkSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1400" height
   <g fill="#073C34" stroke="#073C34" stroke-width="9" paint-order="stroke">${createWordmarkPaths()}</g>
 </svg>`;
 
+const launcherEmblem = await sharp(masterEmblem)
+  .resize(820, 820)
+  .extend({
+    top: 102,
+    bottom: 102,
+    left: 102,
+    right: 102,
+    background: { r: 0, g: 0, b: 0, alpha: 0 },
+  })
+  .png()
+  .toBuffer();
+
 const appIcon = await sharp({
   create: {
     width: 1024,
     height: 1024,
     channels: 4,
-    background: '#071F1A',
+    background: '#FFFFFF',
   },
 })
-  .composite([{ input: lightEmblem, left: 0, top: 0 }])
+  .composite([{ input: launcherEmblem, left: 0, top: 0 }])
   .png()
   .toBuffer();
 
-const adaptiveForeground = await sharp(lightEmblem)
-  .resize(760, 760)
+const adaptiveForeground = await sharp(masterEmblem)
+  .resize(720, 720)
   .extend({
-    top: 132,
-    bottom: 132,
-    left: 132,
-    right: 132,
+    top: 152,
+    bottom: 152,
+    left: 152,
+    right: 152,
     background: { r: 0, g: 0, b: 0, alpha: 0 },
   })
   .png()
   .toBuffer();
 
 const adaptiveMonochrome = await sharp(monochromeEmblem)
-  .resize(760, 760)
+  .resize(720, 720)
   .extend({
-    top: 132,
-    bottom: 132,
-    left: 132,
-    right: 132,
+    top: 152,
+    bottom: 152,
+    left: 152,
+    right: 152,
     background: { r: 0, g: 0, b: 0, alpha: 0 },
   })
   .png()
