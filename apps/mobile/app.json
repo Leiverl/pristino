@@ -16,6 +16,7 @@
     "android": {
       "icon": "./assets/icon-pristino.png",
       "package": "com.leiverl.pristino",
+      "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "CAMERA",
         "android.permission.CAMERA",

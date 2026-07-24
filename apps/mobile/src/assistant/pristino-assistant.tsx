@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -110,6 +111,7 @@ export function PristinoAssistant({
   const [voiceProfile, setVoiceProfile] = useState<AssistantVoiceProfile>('female');
   const [availableVoices, setAvailableVoices] = useState<Speech.Voice[]>([]);
   const [preferencesReady, setPreferencesReady] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   visibleRef.current = visible;
 
@@ -153,8 +155,28 @@ export function PristinoAssistant({
       ExpoSpeechRecognitionModule.abort();
       setIsListening(false);
       setIsStartingListening(false);
+      setKeyboardVisible(false);
       pendingTraceQueryRef.current = null;
     }
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSubscription = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    });
+    const hideSubscription = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
   }, [visible]);
 
   useEffect(() => {
@@ -378,6 +400,7 @@ export function PristinoAssistant({
   function handleClose() {
     speechSequenceRef.current += 1;
     ExpoSpeechRecognitionModule.abort();
+    Keyboard.dismiss();
     setIsStartingListening(false);
     setIsSpeaking(false);
     void Speech.stop();
@@ -405,7 +428,8 @@ export function PristinoAssistant({
     >
       <KeyboardAvoidingView
         style={[assistantStyles.screen, { backgroundColor: colors.harborDeep }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
       >
         <View
           style={[
@@ -475,50 +499,53 @@ export function PristinoAssistant({
           </Text>
         </View>
 
-        <View style={[assistantStyles.voicePanel, { borderBottomColor: colors.line }]}>
-          <Text style={[assistantStyles.voiceLabel, { color: colors.kelp }]}>VOZ DE RESPUESTA</Text>
-          <View style={assistantStyles.voiceActions}>
-            <VoiceChoice
-              label="Femenina"
-              icon="woman-outline"
-              selected={voiceProfile === 'female'}
-              colors={colors}
-              onPress={() => handleVoiceProfile('female')}
-            />
-            <VoiceChoice
-              label="Masculina"
-              icon="man-outline"
-              selected={voiceProfile === 'male'}
-              colors={colors}
-              onPress={() => handleVoiceProfile('male')}
-            />
-            <Pressable
-              style={({ pressed }) => [
-                assistantStyles.soundToggle,
-                {
-                  borderColor: colors.lineStrong,
-                  backgroundColor: pressed ? colors.petrolPressed : colors.petrol,
-                },
-              ]}
-              onPress={handleVoiceToggle}
-              accessibilityRole="switch"
-              accessibilityLabel="Respuestas habladas"
-              accessibilityState={{ checked: voiceEnabled }}
-            >
-              <Ionicons
-                name={voiceEnabled ? 'volume-high-outline' : 'volume-mute-outline'}
-                size={20}
-                color={voiceEnabled ? colors.coral : colors.kelp}
+        {!keyboardVisible ? (
+          <View style={[assistantStyles.voicePanel, { borderBottomColor: colors.line }]}>
+            <Text style={[assistantStyles.voiceLabel, { color: colors.kelp }]}>VOZ DE RESPUESTA</Text>
+            <View style={assistantStyles.voiceActions}>
+              <VoiceChoice
+                label="Femenina"
+                icon="woman-outline"
+                selected={voiceProfile === 'female'}
+                colors={colors}
+                onPress={() => handleVoiceProfile('female')}
               />
-            </Pressable>
+              <VoiceChoice
+                label="Masculina"
+                icon="man-outline"
+                selected={voiceProfile === 'male'}
+                colors={colors}
+                onPress={() => handleVoiceProfile('male')}
+              />
+              <Pressable
+                style={({ pressed }) => [
+                  assistantStyles.soundToggle,
+                  {
+                    borderColor: colors.lineStrong,
+                    backgroundColor: pressed ? colors.petrolPressed : colors.petrol,
+                  },
+                ]}
+                onPress={handleVoiceToggle}
+                accessibilityRole="switch"
+                accessibilityLabel="Respuestas habladas"
+                accessibilityState={{ checked: voiceEnabled }}
+              >
+                <Ionicons
+                  name={voiceEnabled ? 'volume-high-outline' : 'volume-mute-outline'}
+                  size={20}
+                  color={voiceEnabled ? colors.coral : colors.kelp}
+                />
+              </Pressable>
+            </View>
           </View>
-        </View>
+        ) : null}
 
         <ScrollView
           ref={scrollRef}
           style={assistantStyles.messages}
           contentContainerStyle={assistantStyles.messagesContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           showsVerticalScrollIndicator={false}
         >
           {messages.map((message) => {
@@ -592,7 +619,7 @@ export function PristinoAssistant({
           style={[
             assistantStyles.composerPanel,
             {
-              paddingBottom: Math.max(insets.bottom, 12),
+              paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 12),
               backgroundColor: colors.petrol,
               borderTopColor: colors.line,
             },
@@ -613,31 +640,33 @@ export function PristinoAssistant({
             </View>
           ) : null}
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={assistantStyles.suggestions}
-            keyboardShouldPersistTaps="handled"
-          >
-            {suggestionPrompts.map((prompt) => (
-              <Pressable
-                key={prompt}
-                style={({ pressed }) => [
-                  assistantStyles.suggestion,
-                  {
-                    borderColor: colors.lineStrong,
-                    backgroundColor: pressed ? colors.petrolPressed : colors.harborDeep,
-                  },
-                ]}
-                onPress={() => processInput(prompt)}
-                accessibilityRole="button"
-              >
-                <Text style={[assistantStyles.suggestionText, { color: colors.saltMuted }]}>
-                  {prompt}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+          {!keyboardVisible ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={assistantStyles.suggestions}
+              keyboardShouldPersistTaps="handled"
+            >
+              {suggestionPrompts.map((prompt) => (
+                <Pressable
+                  key={prompt}
+                  style={({ pressed }) => [
+                    assistantStyles.suggestion,
+                    {
+                      borderColor: colors.lineStrong,
+                      backgroundColor: pressed ? colors.petrolPressed : colors.harborDeep,
+                    },
+                  ]}
+                  onPress={() => processInput(prompt)}
+                  accessibilityRole="button"
+                >
+                  <Text style={[assistantStyles.suggestionText, { color: colors.saltMuted }]}>
+                    {prompt}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
 
           <View style={assistantStyles.composerRow}>
             <Pressable
@@ -692,6 +721,9 @@ export function PristinoAssistant({
               returnKeyType="send"
               blurOnSubmit
               onSubmitEditing={handleSend}
+              onFocus={() => {
+                setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+              }}
               accessibilityLabel="Mensaje para el asistente"
             />
             <Pressable
@@ -714,9 +746,11 @@ export function PristinoAssistant({
               <Ionicons name="arrow-up" size={23} color={colors.ink} />
             </Pressable>
           </View>
-          <Text style={[assistantStyles.safetyText, { color: colors.kelp }]}>
-            Los borradores siempre requieren tu revisión y confirmación.
-          </Text>
+          {!keyboardVisible ? (
+            <Text style={[assistantStyles.safetyText, { color: colors.kelp }]}>
+              Los borradores siempre requieren tu revisión y confirmación.
+            </Text>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
