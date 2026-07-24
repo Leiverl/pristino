@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
 import { LaboratoryEnvironment } from '@prisma/client';
@@ -79,53 +80,74 @@ export class DemoService {
       ]),
     );
 
-    const deleted = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('pristino.demo_reset', 'enabled', true)`;
+    let resetStage = 'initialize transaction';
+    let deleted;
+    try {
+      deleted = await this.prisma.$transaction(async (tx) => {
+        resetStage = 'enable scoped reset';
+        await tx.$executeRaw`SELECT set_config('pristino.demo_reset', 'enabled', true)`;
 
-      const marketStatuses = await tx.lotMarketStatus.deleteMany({
-        where: { lotId: { in: lotIds } },
-      });
-      const healthRecords = await tx.workerHealthRecord.deleteMany({
-        where: { lotId: { in: lotIds } },
-      });
-      const reports = await tx.report.deleteMany({
-        where: { lotId: { in: lotIds } },
-      });
-      const anchors = await tx.blockchainAnchor.deleteMany({
-        where: { id: { in: anchorIds }, reports: { none: {} } },
-      });
-      const laboratoryAnalyses = await tx.laboratoryAnalysis.deleteMany({
-        where: { evidenceId: { in: laboratoryEvidenceIds } },
-      });
-      const laboratoryEvidence = await tx.laboratoryEvidence.deleteMany({
-        where: { id: { in: laboratoryEvidenceIds } },
-      });
-      const inspections = await tx.inspection.deleteMany({
-        where: { lotId: { in: lotIds } },
-      });
-      const photos = await tx.photo.deleteMany({
-        where: { lotId: { in: lotIds } },
-      });
-      const deletedLots = await tx.lot.deleteMany({
-        where: { id: { in: lotIds } },
-      });
-      const webhookEvents = await tx.webhookEvent.deleteMany({
-        where: { id: { in: webhookEventIds } },
-      });
+        resetStage = 'delete market statuses';
+        const marketStatuses = await tx.lotMarketStatus.deleteMany({
+          where: { lotId: { in: lotIds } },
+        });
+        resetStage = 'delete health records';
+        const healthRecords = await tx.workerHealthRecord.deleteMany({
+          where: { lotId: { in: lotIds } },
+        });
+        resetStage = 'delete reports';
+        const reports = await tx.report.deleteMany({
+          where: { lotId: { in: lotIds } },
+        });
+        resetStage = 'delete anchors';
+        const anchors = await tx.blockchainAnchor.deleteMany({
+          where: { id: { in: anchorIds }, reports: { none: {} } },
+        });
+        resetStage = 'delete laboratory analyses';
+        const laboratoryAnalyses = await tx.laboratoryAnalysis.deleteMany({
+          where: { evidenceId: { in: laboratoryEvidenceIds } },
+        });
+        resetStage = 'delete laboratory evidence';
+        const laboratoryEvidence = await tx.laboratoryEvidence.deleteMany({
+          where: { id: { in: laboratoryEvidenceIds } },
+        });
+        resetStage = 'delete inspections';
+        const inspections = await tx.inspection.deleteMany({
+          where: { lotId: { in: lotIds } },
+        });
+        resetStage = 'delete photos';
+        const photos = await tx.photo.deleteMany({
+          where: { lotId: { in: lotIds } },
+        });
+        resetStage = 'delete lots';
+        const deletedLots = await tx.lot.deleteMany({
+          where: { id: { in: lotIds } },
+        });
+        resetStage = 'delete webhook events';
+        const webhookEvents = await tx.webhookEvent.deleteMany({
+          where: { id: { in: webhookEventIds } },
+        });
 
-      return {
-        lots: deletedLots.count,
-        photos: photos.count,
-        inspections: inspections.count,
-        healthRecords: healthRecords.count,
-        marketStatuses: marketStatuses.count,
-        reports: reports.count,
-        anchors: anchors.count,
-        laboratoryAnalyses: laboratoryAnalyses.count,
-        laboratoryEvidence: laboratoryEvidence.count,
-        webhookEvents: webhookEvents.count,
-      };
-    });
+        return {
+          lots: deletedLots.count,
+          photos: photos.count,
+          inspections: inspections.count,
+          healthRecords: healthRecords.count,
+          marketStatuses: marketStatuses.count,
+          reports: reports.count,
+          anchors: anchors.count,
+          laboratoryAnalyses: laboratoryAnalyses.count,
+          laboratoryEvidence: laboratoryEvidence.count,
+          webhookEvents: webhookEvents.count,
+        };
+      });
+    } catch (error) {
+      const details = error instanceof Error ? error.stack : String(error);
+      this.logger.error(`Demo reset failed at "${resetStage}".`, details);
+      throw new InternalServerErrorException(
+        `Demo reset failed at "${resetStage}".`,
+      );
+    }
 
     const storageCleanupFailures = await this.removeStoredObjects(objectKeys);
     return {
