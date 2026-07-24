@@ -20,6 +20,7 @@ type SpeechRecognitionModule = {
   abort(): void;
   requestPermissionsAsync(): Promise<{ granted: boolean }>;
   getSpeechRecognitionServices(): string[];
+  isRecognitionAvailable(): boolean;
 };
 
 const nativeModule = requireOptionalNativeModule('ExpoSpeechRecognition') as
@@ -35,6 +36,7 @@ export const ExpoSpeechRecognitionModule: SpeechRecognitionModule = nativeModule
   abort: () => undefined,
   requestPermissionsAsync: async () => ({ granted: false }),
   getSpeechRecognitionServices: () => [],
+  isRecognitionAvailable: () => false,
 };
 
 export function useSpeechRecognitionEvent<Name extends EventName>(

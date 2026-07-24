@@ -4,15 +4,17 @@
     "slug": "pristino",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/icon-pristino.png",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "icon": "./assets/icon-pristino.png",
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Pristino necesita acceso a la camara para capturar y analizar muestras del lote."
       }
     },
     "android": {
+      "icon": "./assets/icon-pristino.png",
       "package": "com.leiverl.pristino",
       "permissions": [
         "CAMERA",
@@ -20,15 +22,14 @@
         "RECORD_AUDIO"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#0A2923",
+        "foregroundImage": "./assets/android-icon-foreground-pristino.png",
+        "monochromeImage": "./assets/android-icon-monochrome-pristino.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon-pristino.png"
     },
     "plugins": [
       "expo-sqlite",
@@ -43,6 +44,19 @@
             "com.google.android.googlequicksearchbox",
             "com.google.android.as"
           ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4F7F6",
+          "image": "./assets/splash-icon-pristino.png",
+          "imageWidth": 320,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#081411",
+            "image": "./assets/splash-icon-pristino-dark.png"
+          }
         }
       ]
     ],

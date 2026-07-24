@@ -35,9 +35,10 @@ Estas cuentas pertenecen exclusivamente al entorno DEMO. Deben eliminarse o rota
 - Inferencia WSSV on-device con YOLO11n-cls TFLite, clasificacion binaria `224x224` y probabilidades locales.
 - Resultado editable y fallback manual cuando el runtime o la prediccion no estan disponibles.
 - Procedencia `MODEL_UNVALIDATED`; nunca se registra como modelo cientificamente validado.
-- Copiloto Pristino contextual sin API de pago: chat, dictado, respuestas habladas y selector de voz femenina o masculina.
+- Copiloto Pristino contextual sin API de pago: chat, dictado, respuestas habladas repetibles, selector de voz femenina o masculina y preferencias persistentes.
 - Consultas sobre lote activo, semaforos, laboratorio, sanidad, reportes y cola offline, con navegacion por instrucciones.
-- Preparacion por texto o voz de borradores de inspeccion y sanidad; el usuario siempre revisa y confirma antes de guardar.
+- Consulta contextual con cambio seguro de lote y preparacion por texto o voz de borradores de inspeccion y sanidad; el usuario siempre revisa y confirma antes de guardar.
+- Identidad visual propia en icono de aplicacion, icono adaptativo y tematico de Android, favicon, encabezado y pantalla de inicio.
 - Notificaciones temporales, estados de carga y diseno responsivo para Android y web de desarrollo.
 
 ### Dashboard

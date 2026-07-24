@@ -61,7 +61,7 @@ export function runAssistantCommand(
   }
 
   const inspectionDraft = parseInspectionDraft(normalized);
-  if (inspectionDraft && wantsPreparation(normalized, 'inspeccion')) {
+  if (wantsPreparation(normalized, 'inspeccion')) {
     if (!context.canWrite) {
       return {
         text: 'Tu perfil es de consulta. Puedo mostrarte la inspección, pero no preparar cambios.',
@@ -75,7 +75,16 @@ export function runAssistantCommand(
       };
     }
 
-    actions.push({ type: 'prepare-inspection', draft: inspectionDraft });
+    const targetLot = mentionedLot ?? context.selectedLot;
+    if (!inspectionDraft) {
+      actions.push({ type: 'navigate', mode: 'inspection' });
+      return {
+        text: `Abrí la inspección de ${targetLot!.batchCode}. Captura la fotografía y declara la evaluación WSSV y la medición de metabisulfito antes de revisar el registro.`,
+        actions,
+      };
+    }
+
+    actions.push({ type: 'prepare-inspection', lotId: targetLot!.id, draft: inspectionDraft });
     actions.push({ type: 'navigate', mode: 'inspection' });
     const photoBelongsToActiveLot =
       context.hasCapturedPhoto &&
@@ -95,7 +104,7 @@ export function runAssistantCommand(
       ? { ...context, workers: [] }
       : context,
   );
-  if (healthDraft && wantsPreparation(normalized, 'sanidad')) {
+  if (wantsPreparation(normalized, 'sanidad')) {
     if (!context.canWrite) {
       return {
         text: 'Tu perfil es de consulta. Puedo mostrarte sanidad, pero no preparar cambios.',
@@ -109,7 +118,16 @@ export function runAssistantCommand(
       };
     }
 
-    actions.push({ type: 'prepare-health', draft: healthDraft });
+    const targetLot = mentionedLot ?? context.selectedLot;
+    if (!healthDraft) {
+      actions.push({ type: 'navigate', mode: 'health' });
+      return {
+        text: `Abrí Sanidad para ${targetLot!.batchCode}. Selecciona el operario y completa temperatura, síntomas, heridas y aptitud antes de registrar.`,
+        actions,
+      };
+    }
+
+    actions.push({ type: 'prepare-health', lotId: targetLot!.id, draft: healthDraft });
     actions.push({ type: 'navigate', mode: 'health' });
     return {
       text: `Preparé el registro sanitario con ${describeHealthDraft(healthDraft)}. Revísalo y usa el botón de registro cuando estés conforme; el asistente no lo enviará automáticamente.`,
@@ -133,12 +151,51 @@ export function runAssistantCommand(
     };
   }
 
+  if (isLotListRequest(normalized)) {
+    return {
+      text: describeAvailableLots(context.lots, context.selectedLot),
+      actions,
+    };
+  }
+
+  if (mentionedLot && mentionedLot.id !== context.selectedLot?.id) {
+    return {
+      text: `Seleccioné el lote ${mentionedLot.batchCode}. Estoy actualizando su expediente para responder con los datos correctos.`,
+      actions,
+      retryAfterTrace: {
+        lotId: mentionedLot.id,
+        input,
+      },
+    };
+  }
+
   const activeLot = mentionedLot ?? context.selectedLot;
   const trace = activeLot?.id === context.trace?.id ? context.trace : null;
 
   if (!activeLot) {
     return {
       text: `Hay ${context.lots.length} lotes disponibles. Di "selecciona lote" seguido del código para comenzar.`,
+      actions,
+    };
+  }
+
+  if (
+    needsTrace(normalized) &&
+    (context.traceLoading || (!trace && !context.traceError))
+  ) {
+    return {
+      text: `Estoy actualizando el expediente de ${activeLot.batchCode}. Enseguida te doy el resultado.`,
+      actions,
+      retryAfterTrace: {
+        lotId: activeLot.id,
+        input,
+      },
+    };
+  }
+
+  if (needsTrace(normalized) && context.traceError) {
+    return {
+      text: `No pude actualizar el expediente de ${activeLot.batchCode}: ${context.traceError}. Revisa la conexión e inténtalo nuevamente.`,
       actions,
     };
   }
@@ -328,6 +385,19 @@ function parseInspectionDraft(normalized: string): AssistantInspectionDraft | nu
   const lesionValue = findNumberBefore(normalized, ['lesion', 'lesiones']);
   const positiveWssv = containsAny(normalized, ['wssv positivo', 'wssv detectado', 'detecta wssv']);
   const negativeWssv = containsAny(normalized, ['wssv negativo', 'wssv no detectado', 'sin wssv', 'no detecta wssv']);
+  const wssvNotAssessed = containsAny(normalized, [
+    'wssv no evaluado',
+    'sin evaluacion wssv',
+    'sin evaluar wssv',
+  ]);
+  const metabisulfiteNotMeasured = containsAny(normalized, [
+    'metabisulfito no medido',
+    'sin medicion de metabisulfito',
+    'sin medir metabisulfito',
+  ]);
+  const metabisulfiteMeasured =
+    !metabisulfiteNotMeasured &&
+    containsAny(normalized, ['metabisulfito medido', 'medicion de metabisulfito']);
 
   if (
     metabisulfite === null &&
@@ -335,7 +405,10 @@ function parseInspectionDraft(normalized: string): AssistantInspectionDraft | nu
     confidenceValue === null &&
     lesionValue === null &&
     !positiveWssv &&
-    !negativeWssv
+    !negativeWssv &&
+    !wssvNotAssessed &&
+    !metabisulfiteNotMeasured &&
+    !metabisulfiteMeasured
   ) {
     return null;
   }
@@ -356,6 +429,15 @@ function parseInspectionDraft(normalized: string): AssistantInspectionDraft | nu
   if (positiveWssv || negativeWssv) {
     draft.wssvAssessed = true;
     draft.wssvDetected = positiveWssv;
+  }
+  if (wssvNotAssessed) {
+    draft.wssvAssessed = false;
+    draft.wssvDetected = null;
+  }
+  if (metabisulfiteNotMeasured) {
+    draft.metabisulfiteMeasured = false;
+  } else if (metabisulfiteMeasured) {
+    draft.metabisulfiteMeasured = true;
   }
   if (confidenceValue !== null) {
     const normalizedConfidence = confidenceValue > 1 ? confidenceValue / 100 : confidenceValue;
@@ -404,8 +486,21 @@ function parseHealthDraft(
 
 function describeInspectionDraft(draft: AssistantInspectionDraft) {
   const values: string[] = [];
+  if (draft.wssvAssessed === false) {
+    values.push('WSSV no evaluado');
+  }
   if (draft.wssvDetected !== undefined) {
-    values.push(`WSSV ${draft.wssvDetected ? 'detectado' : 'no detectado'}`);
+    if (draft.wssvDetected !== null) {
+      values.push(`WSSV ${draft.wssvDetected ? 'detectado' : 'no detectado'}`);
+    }
+  }
+  if (draft.metabisulfiteMeasured === false) values.push('metabisulfito no medido');
+  if (
+    draft.metabisulfiteMeasured === true &&
+    !draft.metabisulfiteEstimated &&
+    !draft.metabisulfiteMin
+  ) {
+    values.push('medición de metabisulfito declarada');
   }
   if (draft.metabisulfiteEstimated) {
     values.push(`metabisulfito ${draft.metabisulfiteEstimated} ppm`);
@@ -442,6 +537,13 @@ function findWorker(normalized: string, context: AssistantContext) {
     normalized.includes(normalize(worker.name)) || normalized.includes(normalize(worker.email)),
   );
   if (explicit) return explicit;
+  const partialMatches = context.workers.filter((worker) =>
+    normalize(worker.name)
+      .split(' ')
+      .filter((part) => part.length >= 3)
+      .some((part) => new RegExp(`\\b${escapeRegExp(part)}\\b`).test(normalized)),
+  );
+  if (partialMatches.length === 1) return partialMatches[0];
   return context.workers.length === 1 ? context.workers[0] : null;
 }
 
@@ -455,6 +557,44 @@ function isHelpRequest(normalized: string) {
 
 function isSelectionRequest(normalized: string) {
   return containsAny(normalized, ['selecciona', 'elige', 'cambia al lote', 'usar lote', 'activa lote']);
+}
+
+function isLotListRequest(normalized: string) {
+  return containsAny(normalized, [
+    'lista de lotes',
+    'lista los lotes',
+    'lotes disponibles',
+    'que lotes hay',
+    'muestra los lotes',
+  ]);
+}
+
+function needsTrace(normalized: string) {
+  return containsAny(normalized, [
+    'siguiente paso',
+    'que falta',
+    'que hago',
+    'continuar',
+    'pendiente',
+    'semaforo',
+    'mercado',
+    'alerta roja',
+    'estado comercial',
+    'laboratorio',
+    'wssv',
+    'metabisulfito',
+    'analisis',
+    'sanidad',
+    'salud',
+    'operario',
+    'trabajador',
+    'apto',
+    'reporte',
+    'pdf',
+    'anclaje',
+    'verificable',
+    'blockchain',
+  ]);
 }
 
 function isNavigationRequest(normalized: string) {
@@ -523,8 +663,23 @@ function plural(count: number, singular: string, pluralValue: string) {
   return count === 1 ? singular : pluralValue;
 }
 
+function describeAvailableLots(lots: AssistantLot[], selectedLot: AssistantLot | null) {
+  if (lots.length === 0) {
+    return 'No hay lotes disponibles para tu cuenta.';
+  }
+  const visibleLots = lots.slice(0, 8).map((lot) =>
+    lot.id === selectedLot?.id ? `${lot.batchCode}, activo` : lot.batchCode,
+  );
+  const remaining = lots.length - visibleLots.length;
+  return `Tienes ${lots.length} ${plural(lots.length, 'lote disponible', 'lotes disponibles')}: ${visibleLots.join(', ')}${remaining > 0 ? ` y ${remaining} más` : ''}. Di "selecciona lote" seguido del código para cambiar.`;
+}
+
 function containsAny(value: string, candidates: string[]) {
   return candidates.some((candidate) => value.includes(candidate));
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function normalize(value: string) {

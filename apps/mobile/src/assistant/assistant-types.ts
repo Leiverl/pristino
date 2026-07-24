@@ -77,6 +77,8 @@ export type AssistantContext = {
   selectedLot: AssistantLot | null;
   lots: AssistantLot[];
   trace: AssistantTrace | null;
+  traceLoading: boolean;
+  traceError: string | null;
   workers: AssistantWorker[];
   pendingCount: number;
   hasCapturedPhoto: boolean;
@@ -108,12 +110,16 @@ export type AssistantHealthDraft = {
 export type AssistantAction =
   | { type: 'select-lot'; lotId: string }
   | { type: 'navigate'; mode: AssistantMode }
-  | { type: 'prepare-inspection'; draft: AssistantInspectionDraft }
-  | { type: 'prepare-health'; draft: AssistantHealthDraft };
+  | { type: 'prepare-inspection'; lotId: string; draft: AssistantInspectionDraft }
+  | { type: 'prepare-health'; lotId: string; draft: AssistantHealthDraft };
 
 export type AssistantReply = {
   text: string;
   actions: AssistantAction[];
+  retryAfterTrace?: {
+    lotId: string;
+    input: string;
+  };
 };
 
 export type AssistantMessage = {

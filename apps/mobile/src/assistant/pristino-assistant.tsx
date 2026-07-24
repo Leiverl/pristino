@@ -57,6 +57,7 @@ type Props = {
 };
 
 const voicePreferenceKey = 'pristino_assistant_voice_v1';
+const voiceEnabledPreferenceKey = 'pristino_assistant_voice_enabled_v1';
 const suggestionPrompts = [
   '¿Qué falta?',
   '¿Cómo está el semáforo?',
@@ -97,45 +98,68 @@ export function PristinoAssistant({
   const messageSequenceRef = useRef(0);
   const finalTranscriptRef = useRef('');
   const visibleRef = useRef(visible);
+  const speechSequenceRef = useRef(0);
+  const pendingTraceQueryRef = useRef<{ lotId: string; input: string } | null>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [isStartingListening, setIsStartingListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [voiceProfile, setVoiceProfile] = useState<AssistantVoiceProfile>('female');
   const [availableVoices, setAvailableVoices] = useState<Speech.Voice[]>([]);
+  const [preferencesReady, setPreferencesReady] = useState(false);
 
   visibleRef.current = visible;
 
   useEffect(() => {
-    void Promise.all([
+    let active = true;
+    void Promise.allSettled([
       SecureStore.getItemAsync(voicePreferenceKey),
-      Speech.getAvailableVoicesAsync(),
-    ])
-      .then(([storedVoice, voices]) => {
-        if (storedVoice === 'female' || storedVoice === 'male') {
-          setVoiceProfile(storedVoice);
-        }
-        setAvailableVoices(voices);
+      SecureStore.getItemAsync(voiceEnabledPreferenceKey),
+    ]).then(([voiceResult, enabledResult]) => {
+      if (!active) return;
+      if (
+        voiceResult.status === 'fulfilled' &&
+        (voiceResult.value === 'female' || voiceResult.value === 'male')
+      ) {
+        setVoiceProfile(voiceResult.value);
+      }
+      if (enabledResult.status === 'fulfilled' && enabledResult.value === 'false') {
+        setVoiceEnabled(false);
+      }
+      setPreferencesReady(true);
+    });
+    void Speech.getAvailableVoicesAsync()
+      .then((voices) => {
+        if (active) setAvailableVoices(voices);
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    if (!visible || messages.length > 0) return;
+    if (!visible || !preferencesReady || messages.length > 0) return;
     const greeting = createAssistantGreeting(context);
     setMessages([createMessage('assistant', greeting)]);
-  }, [context, messages.length, visible]);
+    speak(greeting);
+  }, [context, messages.length, preferencesReady, visible]);
 
   useEffect(() => {
     if (!visible) {
       ExpoSpeechRecognitionModule.abort();
       setIsListening(false);
+      setIsStartingListening(false);
+      pendingTraceQueryRef.current = null;
     }
   }, [visible]);
 
   useEffect(() => {
     return () => {
+      speechSequenceRef.current += 1;
       ExpoSpeechRecognitionModule.abort();
       void Speech.stop();
     };
@@ -148,13 +172,37 @@ export function PristinoAssistant({
     return () => clearTimeout(timeout);
   }, [messages]);
 
+  useEffect(() => {
+    const pendingQuery = pendingTraceQueryRef.current;
+    if (
+      !visible ||
+      !pendingQuery ||
+      context.selectedLot?.id !== pendingQuery.lotId ||
+      context.traceLoading ||
+      (context.trace?.id !== pendingQuery.lotId && !context.traceError)
+    ) {
+      return;
+    }
+
+    pendingTraceQueryRef.current = null;
+    const reply = runAssistantCommand(pendingQuery.input, context);
+    setMessages((current) => [
+      ...current,
+      createMessage('assistant', reply.text),
+    ]);
+    reply.actions.forEach(onAction);
+    speak(reply.text);
+  }, [context, onAction, visible]);
+
   useSpeechRecognitionEvent('start', () => {
     if (!visibleRef.current) return;
     setSpeechNotice(null);
+    setIsStartingListening(false);
     setIsListening(true);
   });
 
   useSpeechRecognitionEvent('end', () => {
+    setIsStartingListening(false);
     setIsListening(false);
   });
 
@@ -171,6 +219,7 @@ export function PristinoAssistant({
 
   useSpeechRecognitionEvent('error', (event) => {
     if (!visibleRef.current || event.error === 'aborted') return;
+    setIsStartingListening(false);
     setIsListening(false);
     setSpeechNotice(recognitionErrorMessage(event.error));
   });
@@ -186,14 +235,32 @@ export function PristinoAssistant({
 
   function speak(text: string, profile = voiceProfile, force = false) {
     if (!voiceEnabled && !force) return;
+    const speechId = ++speechSequenceRef.current;
     const selectedVoice = selectVoice(availableVoices, profile);
-    void Speech.stop().finally(() => {
+    void Speech.stop().catch(() => undefined).then(() => {
+      if (speechId !== speechSequenceRef.current) return;
       Speech.speak(text, {
         language: selectedVoice?.language ?? 'es-EC',
         voice: selectedVoice?.identifier,
         rate: 0.92,
         pitch: profile === 'female' ? 1.07 : 0.84,
         volume: 1,
+        onStart: () => {
+          if (speechId === speechSequenceRef.current) setIsSpeaking(true);
+        },
+        onDone: () => {
+          if (speechId === speechSequenceRef.current) setIsSpeaking(false);
+        },
+        onStopped: () => {
+          if (speechId === speechSequenceRef.current) setIsSpeaking(false);
+        },
+        onError: () => {
+          if (speechId !== speechSequenceRef.current) return;
+          setIsSpeaking(false);
+          if (visibleRef.current) {
+            setSpeechNotice('No fue posible reproducir la voz. El mensaje permanece disponible en pantalla.');
+          }
+        },
       });
     });
   }
@@ -202,6 +269,7 @@ export function PristinoAssistant({
     const trimmed = text.trim();
     if (!trimmed) return;
     const reply = runAssistantCommand(trimmed, context);
+    pendingTraceQueryRef.current = reply.retryAfterTrace ?? null;
     setMessages((current) => [
       ...current,
       createMessage('user', trimmed),
@@ -221,6 +289,7 @@ export function PristinoAssistant({
   }
 
   async function handleMicrophone() {
+    if (isStartingListening) return;
     if (isListening) {
       ExpoSpeechRecognitionModule.stop();
       return;
@@ -228,10 +297,12 @@ export function PristinoAssistant({
 
     setSpeechNotice(null);
     finalTranscriptRef.current = '';
+    setIsStartingListening(true);
     await Speech.stop();
 
     try {
       if (!speechRecognitionAvailable) {
+        setIsStartingListening(false);
         setSpeechNotice('El dictado está disponible en el APK de Pristino. Puedes seguir usando el chat escrito y las respuestas habladas.');
         return;
       }
@@ -239,12 +310,19 @@ export function PristinoAssistant({
         Platform.OS === 'android' &&
         ExpoSpeechRecognitionModule.getSpeechRecognitionServices().length === 0
       ) {
+        setIsStartingListening(false);
         setSpeechNotice('Este teléfono no tiene un servicio de reconocimiento de voz activo. Puedes seguir usando el chat escrito.');
+        return;
+      }
+      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+        setIsStartingListening(false);
+        setSpeechNotice('El reconocimiento de voz no está disponible en este dispositivo. Puedes seguir usando el chat escrito.');
         return;
       }
 
       const permissions = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permissions.granted) {
+        setIsStartingListening(false);
         setSpeechNotice('Activa el permiso de micrófono para dictar. El chat escrito sigue disponible.');
         return;
       }
@@ -267,6 +345,7 @@ export function PristinoAssistant({
         addsPunctuation: true,
       });
     } catch {
+      setIsStartingListening(false);
       setIsListening(false);
       setSpeechNotice('No fue posible iniciar el micrófono. Puedes continuar escribiendo tu consulta.');
     }
@@ -283,7 +362,13 @@ export function PristinoAssistant({
   function handleVoiceToggle() {
     const nextValue = !voiceEnabled;
     setVoiceEnabled(nextValue);
+    void SecureStore.setItemAsync(
+      voiceEnabledPreferenceKey,
+      nextValue ? 'true' : 'false',
+    ).catch(() => undefined);
     if (!nextValue) {
+      speechSequenceRef.current += 1;
+      setIsSpeaking(false);
       void Speech.stop();
     } else {
       speak('Respuestas por voz activadas.', voiceProfile, true);
@@ -291,9 +376,23 @@ export function PristinoAssistant({
   }
 
   function handleClose() {
+    speechSequenceRef.current += 1;
     ExpoSpeechRecognitionModule.abort();
+    setIsStartingListening(false);
+    setIsSpeaking(false);
     void Speech.stop();
     onClose();
+  }
+
+  function handleClearConversation() {
+    pendingTraceQueryRef.current = null;
+    finalTranscriptRef.current = '';
+    speechSequenceRef.current += 1;
+    setInput('');
+    setMessages([]);
+    setSpeechNotice(null);
+    setIsSpeaking(false);
+    void Speech.stop();
   }
 
   return (
@@ -330,20 +429,36 @@ export function PristinoAssistant({
               </Text>
             </View>
           </View>
-          <Pressable
-            style={({ pressed }) => [
-              assistantStyles.iconButton,
-              {
-                borderColor: colors.line,
-                backgroundColor: pressed ? colors.petrolPressed : colors.harbor,
-              },
-            ]}
-            onPress={handleClose}
-            accessibilityRole="button"
-            accessibilityLabel="Cerrar asistente"
-          >
-            <Ionicons name="close" size={24} color={colors.salt} />
-          </Pressable>
+          <View style={assistantStyles.headerActions}>
+            <Pressable
+              style={({ pressed }) => [
+                assistantStyles.iconButton,
+                {
+                  borderColor: colors.line,
+                  backgroundColor: pressed ? colors.petrolPressed : colors.harbor,
+                },
+              ]}
+              onPress={handleClearConversation}
+              accessibilityRole="button"
+              accessibilityLabel="Iniciar una conversación nueva"
+            >
+              <Ionicons name="refresh" size={21} color={colors.saltMuted} />
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [
+                assistantStyles.iconButton,
+                {
+                  borderColor: colors.line,
+                  backgroundColor: pressed ? colors.petrolPressed : colors.harbor,
+                },
+              ]}
+              onPress={handleClose}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar asistente"
+            >
+              <Ionicons name="close" size={24} color={colors.salt} />
+            </Pressable>
+          </View>
         </View>
 
         <View
@@ -442,6 +557,23 @@ export function PristinoAssistant({
                   >
                     {message.text}
                   </Text>
+                  {!isUser ? (
+                    <Pressable
+                      style={assistantStyles.replayButton}
+                      onPress={() => speak(message.text)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Escuchar esta respuesta"
+                    >
+                      <Ionicons
+                        name={isSpeaking ? 'volume-high' : 'volume-medium-outline'}
+                        size={16}
+                        color={colors.kelp}
+                      />
+                      <Text style={[assistantStyles.replayText, { color: colors.kelp }]}>
+                        Escuchar
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
             );
@@ -521,14 +653,26 @@ export function PristinoAssistant({
                 },
               ]}
               onPress={() => void handleMicrophone()}
+              disabled={isStartingListening}
               accessibilityRole="button"
-              accessibilityLabel={isListening ? 'Detener dictado' : 'Dictar mensaje'}
+              accessibilityLabel={
+                isStartingListening
+                  ? 'Preparando micrófono'
+                  : isListening
+                    ? 'Detener dictado'
+                    : 'Dictar mensaje'
+              }
+              accessibilityState={{ disabled: isStartingListening }}
             >
-              <Ionicons
-                name={isListening ? 'stop' : 'mic-outline'}
-                size={23}
-                color={colors.coral}
-              />
+              {isStartingListening ? (
+                <ActivityIndicator size="small" color={colors.coral} />
+              ) : (
+                <Ionicons
+                  name={isListening ? 'stop' : 'mic-outline'}
+                  size={23}
+                  color={colors.coral}
+                />
+              )}
             </Pressable>
             <TextInput
               style={[
@@ -659,12 +803,22 @@ function VoiceChoice({
 }
 
 function selectVoice(voices: Speech.Voice[], profile: AssistantVoiceProfile) {
-  const spanishVoices = voices.filter((voice) => voice.language.toLowerCase().startsWith('es'));
+  const spanishVoices = voices
+    .filter((voice) => voice.language.toLowerCase().startsWith('es'))
+    .sort((left, right) => voiceLocalePriority(left) - voiceLocalePriority(right));
   const hints = profile === 'female' ? femaleVoiceHints : maleVoiceHints;
   return spanishVoices.find((voice) => {
     const descriptor = `${voice.name} ${voice.identifier}`.toLowerCase();
     return hints.some((hint) => descriptor.includes(hint));
-  }) ?? spanishVoices[0];
+  }) ?? spanishVoices[profile === 'male' && spanishVoices.length > 1 ? 1 : 0];
+}
+
+function voiceLocalePriority(voice: Speech.Voice) {
+  const language = voice.language.toLowerCase();
+  if (language === 'es-ec') return 0;
+  if (language.startsWith('es-us') || language.startsWith('es-mx')) return 1;
+  if (language.startsWith('es-')) return 2;
+  return 3;
 }
 
 function recognitionErrorMessage(error: string) {
@@ -705,6 +859,7 @@ const assistantStyles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerCopy: { flex: 1, minWidth: 0, gap: 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.2 },
   presenceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   presenceDot: { width: 7, height: 7, borderRadius: 4 },
@@ -779,6 +934,16 @@ const assistantStyles = StyleSheet.create({
     paddingVertical: 11,
   },
   messageText: { fontSize: 15, lineHeight: 22 },
+  replayButton: {
+    minHeight: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    paddingTop: 7,
+    paddingRight: 6,
+  },
+  replayText: { fontSize: 11, lineHeight: 15, fontWeight: '800' },
   listeningRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -541,13 +541,13 @@ function PristinoApp() {
       !token ||
       !sessionOrigin ||
       !selectedLotId ||
-      !['overview', 'health', 'evidence'].includes(activeMode)
+      (!assistantVisible && !['overview', 'health', 'evidence'].includes(activeMode))
     ) {
       return;
     }
 
     void loadLotTrace(selectedLotId, token, sessionOrigin);
-  }, [activeMode, selectedLotId, sessionOrigin, token]);
+  }, [activeMode, assistantVisible, selectedLotId, sessionOrigin, token]);
 
   useEffect(() => {
     if (!toast) return;
@@ -820,7 +820,9 @@ function PristinoApp() {
     }
     if (action.type === 'prepare-inspection') {
       setInspectionForm((current) => ({ ...current, ...action.draft }));
-      setInspectionStage(capturedPhotoUri ? 'findings' : 'photo');
+      const photoBelongsToTargetLot =
+        action.lotId === selectedLotId && Boolean(capturedPhotoUri);
+      setInspectionStage(photoBelongsToTargetLot ? 'findings' : 'photo');
       showToast('Borrador de inspección preparado para revisión.', 'success');
       return;
     }
@@ -2271,6 +2273,8 @@ function PristinoApp() {
             selectedLot,
             lots,
             trace: lotTrace?.id === selectedLotId ? lotTrace : null,
+            traceLoading,
+            traceError,
             workers: availableWorkers,
             pendingCount,
             hasCapturedPhoto: Boolean(capturedPhotoUri),
@@ -2292,7 +2296,12 @@ function AppHeader({ pendingCount }: { pendingCount: number }) {
     <View style={styles.header}>
       <View style={styles.headerTop}>
         <View style={styles.seal} accessible accessibilityLabel="Pristino, control de inspección">
-          <Text style={styles.sealText}>PR</Text>
+          <Image
+            source={require('./assets/icon-pristino.png')}
+            style={styles.sealLogo}
+            resizeMode="cover"
+            accessibilityIgnoresInvertColors
+          />
         </View>
         <View style={styles.headerCopy}>
           <Text style={styles.title}>Pristino</Text>
@@ -4630,12 +4639,13 @@ function createStyles(colors: ThemeColors) {
     height: 42,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.coral,
+    borderColor: colors.lineStrong,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.coral,
+    backgroundColor: '#0A2923',
+    overflow: 'hidden',
   },
-  sealText: { color: colors.ink, fontSize: 15, fontWeight: '900', letterSpacing: 0.7 },
+  sealLogo: { width: '100%', height: '100%' },
   headerCopy: { flex: 1, minWidth: 100 },
   kicker: { color: colors.kelp, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.7 },
   title: { color: colors.salt, fontSize: 27, lineHeight: 31, fontWeight: '800', letterSpacing: -0.45 },
