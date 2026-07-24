@@ -1488,7 +1488,7 @@ function PristinoApp() {
                       <View style={styles.demoAccess}>
                         <View style={styles.demoAccessHeader}>
                           <View style={styles.demoAccessTitleGroup}>
-                            <Text style={styles.demoAccessEyebrow}>ACCESO PARA JURADO</Text>
+                            <Text style={styles.demoAccessEyebrow}>ACCESO</Text>
                             <Text style={styles.demoAccessTitle}>Credenciales de prueba</Text>
                           </View>
                           <View style={styles.demoBadge}>
