@@ -9,6 +9,11 @@ export const metadata: Metadata = {
   description:
     'Control preexportación, evidencia sanitaria y trazabilidad de lotes de camarón.',
   applicationName: 'Prístino',
+  icons: {
+    icon: '/pristino-mark.png',
+    shortcut: '/pristino-mark.png',
+    apple: '/pristino-mark.png',
+  },
 };
 
 export default function RootLayout({

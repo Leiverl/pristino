@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { apiBaseUrl } from '@/lib/api-config';
 
@@ -711,6 +712,7 @@ export function DashboardShell() {
     return (
       <main className="app-frame loading-frame">
         <section className="loading-manifest" aria-live="polite">
+          <Brand linked={false} />
           <p className="manifest-code">PRT / Configuración</p>
           <h1>Dashboard no configurado</h1>
           <StatusMessage
@@ -726,6 +728,7 @@ export function DashboardShell() {
     return (
       <main className="app-frame loading-frame" aria-busy={!error}>
         <section className="loading-manifest" aria-live="polite">
+          <Brand linked={false} />
           <p className="manifest-code">PRT / Sesión de operaciones</p>
           <h1>{error ? 'No fue posible abrir el manifiesto' : 'Recuperando manifiesto operativo'}</h1>
           {error ? (
@@ -1549,7 +1552,14 @@ function Brand({ linked = true }: { linked?: boolean }) {
   const content = (
     <>
       <span className="brand-mark" aria-hidden="true">
-        <span className="brand-mark__tick" />
+        <Image
+          className="brand-mark__image"
+          src="/pristino-mark.png"
+          alt=""
+          width={72}
+          height={72}
+          priority
+        />
       </span>
       <span>
         <span className="brand__word">Prístino</span>

@@ -118,7 +118,16 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
           <header className="report-header report-header--single">
             <div>
               <span className="brand">
-                <span className="brand-mark" aria-hidden="true"><span className="brand-mark__tick" /></span>
+                <span className="brand-mark" aria-hidden="true">
+                  <Image
+                    className="brand-mark__image"
+                    src="/pristino-mark.png"
+                    alt=""
+                    width={72}
+                    height={72}
+                    priority
+                  />
+                </span>
                 <span>
                   <span className="brand__word">Prístino Trace</span>
                   <span className="brand__descriptor">{t.snapshotDescriptor}</span>
@@ -163,7 +172,16 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
         <header className="report-header">
           <div>
             <a className="brand" href="#report-content" aria-label="Prístino Trace">
-              <span className="brand-mark" aria-hidden="true"><span className="brand-mark__tick" /></span>
+              <span className="brand-mark" aria-hidden="true">
+                <Image
+                  className="brand-mark__image"
+                  src="/pristino-mark.png"
+                  alt=""
+                  width={72}
+                  height={72}
+                  priority
+                />
+              </span>
               <span>
                 <span className="brand__word">Prístino Trace</span>
                 <span className="brand__descriptor">{t.snapshotDescriptor}</span>
