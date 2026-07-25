@@ -1,75 +1,89 @@
 # Guia Para Agentes De Pristino
 
+Revision de contexto: 25 de julio de 2026. Si el codigo cambia despues de esta fecha, vuelve a contrastar las afirmaciones operativas antes de reutilizarlas.
+
 ## Fuentes De Verdad
 
-- Prioriza la configuracion ejecutable y el codigo actual sobre la prosa. Los README son guias operativas, pero confirma siempre sus afirmaciones contra los scripts, controladores y configuracion versionados.
-- Este es un repositorio npm workspaces/Turborepo. Usa Node 24 y npm 11 (la raiz declara `npm@11.12.1`), instala desde la raiz y conserva el `package-lock.json` raiz.
-- Los limites de los workspaces son `apps/*`, `backend/apps/*` y `backend/libs/*`. `scripts/` y `ml/` de la raiz no son paquetes del workspace.
+- Este es un repositorio npm workspaces/Turborepo. Node 24, npm 11. Instala desde la raiz con `npm ci` y conserva `package-lock.json`.
+- Workspaces: `apps/*`, `backend/apps/*`, `backend/libs/*`. `scripts/` y `ml/` no son paquetes del workspace y no tienen `package.json` propio.
+- Prioriza configuracion ejecutable y codigo actual sobre la prosa. Los README son guias operativas, pero confirma siempre sus afirmaciones contra los scripts, controladores y configuracion versionados.
+- `.env.example` enumera las variables compatibles. Nunca confirmes credenciales reales de base de datos, Cloudinary, Supabase, JWT, webhooks, PoESig o Polygon.
 
 ## Arquitectura
 
-- `backend/apps/api/src/main.ts`: API REST NestJS. La autenticacion es global; solo la omiten los handlers marcados con `@Public()`.
-- `backend/apps/worker/src/main.ts`: proceso de mantenimiento NestJS independiente, no un hilo en segundo plano del API. Elimina sesiones vencidas al iniciar y cada hora.
-- `backend/libs/prisma/schema.prisma`: solo esquema y herramientas PostgreSQL compartidas. API y worker importan directamente el `@prisma/client` generado.
-- `apps/dashboard/src/app`: dashboard con Next.js App Router. `src/app/public/report/[hash]/page.tsx` es el visor publico de reportes.
-- `apps/mobile/index.ts` registra `App.tsx` monolítico (~4300 líneas): tipos, temas, navegación, vistas, API, cola y componentes en un solo archivo. La sincronización offline está en `src/offline-queue.ts`.
-- La app mobile tiene 5 tabs en la barra inferior: Resumen, Inspección, Sanidad, Expediente y Perfil. El Perfil concentra datos de sesión, sincronización y cierre. La navegación es por estado (`AuthenticatedMode`), no por router.
-- `ml/` contiene infraestructura no validada de entrenamiento y exportacion. Ningun modelo de este repositorio esta aprobado para inferencia en produccion.
+- `backend/apps/api/src/main.ts`: API REST NestJS 11. Autenticacion global; solo la omiten handlers con `@Public()`.
+- `backend/apps/worker/src/main.ts`: proceso NestJS independiente (no un hilo del API). Limpia sesiones vencidas/revocadas al iniciar y cada hora. El arranque modifica datos; falla si la limpieza inicial falla. Usa solo `DATABASE_URL`, no necesita JWT/Storage/blockchain.
+- `backend/libs/prisma/schema.prisma`: solo esquema y herramientas PostgreSQL. API y worker importan `@prisma/client` directamente. Hay 10 migraciones hasta `20260724020000_laboratory_timestamp_precision`.
+- `apps/dashboard/src/app`: Next.js 16 App Router. `src/app/public/report/[hash]/page.tsx` es el visor publico multiidioma (ES/EN/JA/ZH). No tiene suite de pruebas automatizada.
+- `apps/mobile/index.ts` registra `App.tsx` monolitico (~5000+ lineas): tipos, temas, navegacion, vistas, API y componentes. Navegacion por estado (`AuthenticatedMode`), no Expo Router. 5 tabs: Resumen, Inspeccion, Sanidad, Expediente, Perfil.
+- `apps/mobile/src/offline-queue.ts`: SQLite. `src/offline-queue.web.ts`: variante web. El `clientRequestId` es estable; no regenerar durante reintentos.
+- `apps/mobile/src/ml/inference.ts`: consume `model-manifest.json`. `getInferenceAvailability()` retorna `available: false` hasta que ambos modelos esten `validated: true`.
+- `ml/`: infraestructura no validada de entrenamiento/exportacion. Ningun modelo esta aprobado para inferencia en produccion.
 
 ## Preparacion Y Entorno
 
-- Instalacion limpia: `npm ci` y despues `npm run prisma:generate`. Nunca edites archivos Prisma generados dentro de `node_modules`.
-- Los comandos Prisma requieren `DATABASE_URL` y `DIRECT_URL`; los clientes en ejecucion usan `DATABASE_URL`, mientras que las migraciones y operaciones de esquema tambien necesitan la URL directa.
-- API y worker llaman `ConfigModule.forRoot()` sin `envFilePath`. La busqueda de archivos de entorno depende del directorio de trabajo del proceso; los comandos normales de los workspaces no cargan automaticamente un `.env` raiz. Exporta las variables explicitamente o usa un `.env` local ignorado dentro del paquete que se ejecutara.
-- `npm run prisma:verify:fresh` lee explicitamente `backend/libs/prisma/.env`, pero las variables ya exportadas tienen prioridad. `npm run smoke:production` no lee ningun archivo `.env`.
-- `.env.example` enumera las variables compatibles. Nunca confirmes credenciales reales de base de datos, Supabase, JWT, webhooks, PoESig o Polygon.
-- El dashboard usa el API Railway de produccion si falta `NEXT_PUBLIC_API_URL`; mobile inicializa su URL editable con el mismo endpoint productivo. Apunta ambos al API deseado antes de hacer pruebas locales de escritura.
+- Instalacion: `npm ci && npm run prisma:generate`. Nunca edites archivos Prisma generados dentro de `node_modules`.
+- Los comandos Prisma requieren `DATABASE_URL` y `DIRECT_URL`. En PostgreSQL simple (sin Supabase), la migracion `20260717001000_private_storage_bucket` falla porque usa tablas de `storage.buckets`. Marcala como resuelta con `npx prisma migrate resolve --applied 20260717001000_private_storage_bucket --schema backend/libs/prisma/schema.prisma` y continua.
+- API y worker llaman `ConfigModule.forRoot()` sin `envFilePath`. La busqueda depende del directorio de trabajo; los comandos de workspace no cargan `.env` raiz automaticamente. Exporta variables explicitamente o usa un `.env` local ignorado dentro del paquete.
+- `npm run prisma:verify:fresh` lee `backend/libs/prisma/.env`, pero las variables ya exportadas tienen prioridad. Puede modificar `storage.buckets.pristino-files` global.
+- Dashboard usa API Railway de produccion si falta `NEXT_PUBLIC_API_URL`; mobile usa el mismo endpoint productivo como default.
+- Para ejecucion 100% local con PostgreSQL/pgAdmin: `GUIA_EJECUCION_LOCAL_PRISTINO.md`.
+- `SWAGGER_ENABLED` solo se desactiva con la cadena exacta `false`. Cualquier otro valor (incluyendo vacio) lo activa.
 
 ## Comandos
 
-- Ejecuta todos los procesos de desarrollo con `npm run dev`. Procesos individuales: `npm run dev:api`, `npm run dev:worker`, `npm run dev:dashboard` y `npm run dev:mobile`.
-- Replica CI desde la raiz: `npm ci`, `npm run prisma:generate`, `npm run prisma:validate`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
-- `npm run lint` desde la raiz puede modificar archivos del API y worker porque sus scripts usan `eslint --fix`; para una revision sin cambios, invoca ESLint directamente sin `--fix`.
-- Ejecuta un script en un solo paquete con `npm run <script> --workspace @pristino/api`, `@pristino/worker`, `@pristino/dashboard` o `@pristino/mobile`.
-- Ejecuta una prueba unitaria Nest especifica, por ejemplo: `npm test --workspace @pristino/api -- --runTestsByPath src/semaphore/semaphore.service.spec.ts`.
-- Equivalente para el worker: `npm test --workspace @pristino/worker -- --runTestsByPath src/maintenance.service.spec.ts`.
-- El dashboard tiene scripts de lint, typecheck y build, pero no de pruebas. Mobile solo tiene typecheck; las pruebas raiz no verifican ninguna de esas aplicaciones.
-- Las pruebas unitarias Nest simulan dependencias y no necesitan servicios reales. Las suites E2E inicializan Prisma real y requieren una base migrada; CI no ejecuta E2E, la verificacion de migraciones desde cero ni el smoke productivo.
-- No uses la suite E2E del worker como verificacion rutinaria: esta obsoleta y el arranque del worker elimina sesiones inmediatamente.
-- `npm run demo:seed` ejecuta `scripts/seed-demo.mjs` que siembra datos DEMO contra la API desplegada. Es idempotente; no necesita Bootstrap.
+- `npm run dev` no levanta todo el sistema. Usa terminales separadas: `npm run dev:api`, `npm run dev:worker`, `npm run dev:dashboard`, `npm run dev:mobile`.
+- Replica CI: `npm ci && npm run prisma:generate && npm run prisma:validate && npm run lint && npm run typecheck && npm test && npm run build`.
+- `npm run lint` desde la raiz usa `--fix`. Para revision sin cambios, invoca ESLint directamente.
+- Ejecuta un script en un solo paquete: `npm run <script> --workspace @pristino/api`, `@pristino/worker`, `@pristino/dashboard`, `@pristino/mobile`.
+- Prueba unitaria Nest especifica: `npm test --workspace @pristino/api -- --runTestsByPath src/semaphore/semaphore.service.spec.ts`. Equivalente para worker con `src/maintenance.service.spec.ts`.
+- Las pruebas unitarias Nest usan mocks y no necesitan servicios reales. Las E2E requieren base migrada; CI no las ejecuta. La suite E2E del worker esta obsoleta.
+- `npm run demo:seed`: ejecuta `scripts/seed-demo.mjs` contra `DEMO_API_BASE_URL`. Idempotente; solo necesita `DEMO_BOOTSTRAP_SECRET` cuando la base esta vacia.
+- `npm run demo:reset`: llama `/demo/reset` (ADMIN), elimina registros operativos de empresa DEMO y reconstruye tres lotes. Operacion destructiva acotada; confirma el API destino.
+- `npm run smoke:production`: crea datos y objetos reales. Exige `SMOKE_API_BASE_URL` explicita y confirmacion exacta del script. Ejecutar solo con autorizacion explicita.
+- `npm run ml:test`: ejecuta pruebas Python del validador. `npm run ml:wssv:validate`: valida dataset WSSV.
+- `npm run ops:readiness`: verifica health de API, worker y dashboard. Requiere `OPS_API_URL`, `OPS_WORKER_URL`, `OPS_DASHBOARD_URL`.
+- `npm run field:verify -- <ruta>`: valida JSON de piloto de campo.
+- Generar llaves PoESig locales: `node -e "const{generateKeyPairSync}=require('crypto');const{privateKey,publicKey}=generateKeyPairSync('ed25519');console.log('POESIG_PRIVATE_KEY_BASE64='+Buffer.from(privateKey.export({type:'pkcs8',format:'pem'})).toString('base64'));console.log('POESIG_PUBLIC_KEY_BASE64='+Buffer.from(publicKey.export({type:'spki',format:'pem'})).toString('base64'));"`
+- Para development build nativa: `cd apps/mobile && npx expo run:android`. EAS build: `npx eas build --profile preview --platform android` desde `apps/mobile/`.
 
 ## Base De Datos Y Storage
 
-- Las migraciones son autoritativas. No uses `npm run prisma:push` para modificar el esquema: las migraciones SQL instalan triggers de inmutabilidad de reportes y anclajes que `db push` no puede reproducir.
-- No edites migraciones ya aplicadas. Crea una nueva con `npm run migrate:dev --workspace @pristino/prisma`, inspecciona su SQL y despues verifica esquema, cliente y pruebas relevantes.
-- `20260717001000_private_storage_bucket` es especifica de Supabase: modifica `storage.buckets` y fija `pristino-files`. La cadena completa de migraciones no funciona contra el PostgreSQL simple de `docker-compose.yml`.
-- `npm run prisma:verify:fresh` crea y elimina un esquema temporal de la aplicacion, pero la migracion de Storage aun puede actualizar la fila global `storage.buckets.pristino-files`. Ejecutalo solo contra una base Supabase aprobada explicitamente.
-- Storage guarda claves de objetos, nunca URLs firmadas. Los buckets productivos permanecen privados y las lecturas usan URLs firmadas de corta duracion. Conserva las validaciones contra path traversal y los limites MIME/tamano de las cargas.
-- Docker Compose no equivale a produccion: no ejecuta migraciones, PostgreSQL simple no incluye Supabase Storage y sus contextos de build por paquete no pueden reproducir de forma fiable el build del workspace raiz.
+- Las migraciones son autoritativas. No uses `prisma db push`: no reproduce triggers SQL de inmutabilidad de reportes ni anclajes.
+- No edites migraciones ya aplicadas. Crea nueva con `npm run migrate:dev --workspace @pristino/prisma`, inspecciona su SQL, verifica.
+- Docker Compose no equivale a produccion: no ejecuta migraciones, PostgreSQL simple no incluye Supabase Storage, y sus contextos de build no reproducen el build del workspace raiz.
+- Storage: Cloudinary es primario (recursos `authenticated` + URLs firmadas). Supabase Storage es fallback si faltan las 3 vars Cloudinary. Local `.uploads/` solo en `NODE_ENV=development`.
+- Cloudinary errores comunes: HTTP 401/403 = credenciales incorrectas; el servicio redacta secretos en logs. Usa `cloudinary.utils.private_download_url(publicId, format, { resource_type: 'image', type: 'authenticated', expires_at })` para URLs firmadas.
+- Storage guarda claves de objeto, nunca URLs firmadas. Los buckets productivos permanecen privados.
+- `LAB_WEBHOOK_SECRET` y `LAB_ALLOWED_ACCREDITATIONS` no son obligatorios para arrancar el API. Sin ellos, el sandbox funciona pero el webhook real queda desactivado.
 
 ## Limites De Confianza E Integridad
 
-- El guard JWT recarga el usuario y `AuthSession` desde PostgreSQL en cada solicitud. Conserva las comprobaciones de rol, empresa, estado activo y revocacion al cerrar sesion respaldadas por la base; no confies solo en claims JWT obsoletos.
-- El aislamiento multiempresa se aplica en servicios, no mediante RLS de PostgreSQL. Conserva la autorizacion de empresa antes de leer registros hijos o crear URLs firmadas. `ADMIN` puede cruzar empresas; los demas roles estan limitados a su `companyId` actual en la base.
-- Los clientes pueden enviar `MANUAL` o resultados de modelos no validados, pero nunca autodeclarar `MODEL_VALIDATED`. Entrenar o exportar correctamente no constituye validacion cientifica.
-- El semaforo es deliberadamente conservador: un cribado adverso puede producir RED, pero GREEN exige evidencia confiable y metadatos regulatorios verificados y vigentes. Un resultado de laboratorio `UNVERIFIED_MANUAL` no es evidencia analitica confiable; solo `SIGNED_WEBHOOK` reemplaza el cribado como evidencia de laboratorio.
-- Las reglas de mercado predeterminadas son deliberadamente no verificadas. No inventes `regulatoryVersion`, `sourceUrl` ni `effectiveAt`, y no relajes el comportamiento sin GREEN sin fuentes autorizadas y aprobacion explicita.
-- La verificacion HMAC del laboratorio firma los bytes exactos de `<timestamp>.<nonce>.<raw-json-body>`. Conserva `NestFactory.create(AppModule, { rawBody: true })`; volver a serializar JSON rompe la verificacion y debilita este limite.
-- Los reportes son snapshots inmutables, no vistas en vivo de lotes. El hash del snapshot, hash del PDF, enlace QR, supersesion y triggers de inmutabilidad son intencionales. Los cambios de evidencia subyacente deben superseder un reporte, nunca reescribir su evidencia congelada.
-- Los anclajes vinculan `sha256(snapshotHash + ":" + pdfHash)`. Conserva esa relacion tanto en PoESig como en Polygon.
-- Los reintentos mobile dependen de un UUID `clientRequestId` estable; despues de cargar la foto, conserva `photoId` antes de crear la inspeccion. No regeneres ninguno durante los reintentos.
+- El guard JWT recarga usuario y `AuthSession` desde PostgreSQL en cada solicitud. No confies solo en claims JWT.
+- Aislamiento multiempresa en servicios, no en RLS. `ADMIN` cruza empresas; los demas roles estan limitados a su `companyId`.
+- Los clientes pueden enviar `MANUAL` o `MODEL_UNVALIDATED`, nunca autodeclarar `MODEL_VALIDATED`.
+- Solo `SIGNED_WEBHOOK` reemplaza el cribado como evidencia de laboratorio confiable. `UNVERIFIED_MANUAL`, `MODEL_UNVALIDATED` y `SANDBOX` nunca habilitan GREEN.
+- GREEN exige evidencia confiable y regla `APPROVED`, vigente y coherente con su snapshot.
+- La verificacion HMAC del laboratorio firma `<timestamp>.<nonce>.<raw-json-body>`. Headers: `x-webhook-timestamp`, `x-webhook-nonce`, `x-webhook-signature: sha256=<hmac-hex>`. Conserva `NestFactory.create(AppModule, { rawBody: true })`; volver a serializar JSON rompe la verificacion.
+- Los reportes son snapshots inmutables. `snapshotHash = sha256(JSON.stringify(snapshot))`, `pdfHash = sha256(pdf)`, `contentHash = sha256(snapshotHash + ":" + pdfHash)` para anclaje.
+- QR contiene version, hash, fecha y URL publica. Anclaje via PoESig (sin gas, par Ed25519) o Polygon (requiere RPC, wallet, saldo POL).
+- Las reglas de mercado predeterminadas son `UNAPPROVED`. No inventes `regulatoryVersion`, `sourceUrl` ni `effectiveAt`. La aprobacion caduca a 365 dias. Las fuentes permitidas estan limitadas por mercado (nhc.gov.cn, eur-lex.europa.eu, fda.gov, ecfr.gov, mhlw.go.jp, woah.org).
+- Los reintentos mobile dependen de `clientRequestId` estable; despues de cargar la foto, conserva `photoId` antes de crear la inspeccion. No regeneres ninguno durante reintentos.
+- La app bloquea en Expo los permisos `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_PHONE_STATE` y `SYSTEM_ALERT_WINDOW`. No los reintroduzcas.
 
 ## Operaciones Peligrosas
 
-- `npm run smoke:production` exige `SMOKE_API_BASE_URL` explicita y la confirmacion exacta indicada por el script antes de crear filas y objetos Supabase. Ejecutalo solo con autorizacion explicita, un par base/API coincidente y verificado, y todos los secretos requeridos; una limpieza fallida puede dejar residuos productivos.
-- El arranque del worker modifica datos y falla si la limpieza inicial de sesiones falla. Manten una replica en produccion salvo que se redisee deliberadamente la concurrencia de limpieza.
+- `npm run smoke:production` crea filas y objetos en el storage configurado. Ejecutalo solo con autorizacion explicita y destino verificado; una limpieza fallida puede dejar residuos.
+- El arranque del worker modifica datos y falla si la limpieza inicial de sesiones falla. Manten una replica en produccion.
 - `/health` del API y worker consulta `AuthSession`; permanecera degradado hasta que las migraciones creen esa tabla.
-- El registro del primer admin requiere `x-bootstrap-secret`; las interfaces de registro del dashboard y mobile no envian ese header. Elimina `BOOTSTRAP_SECRET` despues del bootstrap, como esta documentado.
+- El registro del primer admin requiere `x-bootstrap-secret`; las interfaces de dashboard y mobile no envian ese header. Elimina `BOOTSTRAP_SECRET` despues del bootstrap.
+- `npm run prisma:verify:fresh` puede modificar `storage.buckets.pristino-files`. Ejecutalo solo contra una base Supabase aprobada.
+- La migracion `20260717001000_private_storage_bucket` no funciona contra PostgreSQL simple. En local, aplicar `prisma migrate resolve --applied`.
 
 ## Despliegue
 
-- El API Railway usa `/railway.json` en la raiz; su comando predeploy aplica migraciones.
-- El worker Railway debe usar explicitamente el config path `/railway-worker.json`. Si se omite, Railway usa la configuracion raiz del API y despliega el API dentro del servicio worker. La configuracion del worker no ejecuta migraciones.
-- Vercel debe usar `apps/dashboard` como Root Directory y definir `NEXT_PUBLIC_API_URL`; despues de cambiar su dominio, actualiza `CORS_ORIGINS` y `PUBLIC_REPORT_BASE_URL` en el API.
-- En produccion deben existir los secretos del API validados en `main.ts`; los secretos JWT y del webhook de laboratorio requieren al menos 32 caracteres. Swagger solo se desactiva si `SWAGGER_ENABLED` es exactamente la cadena `false`.
-- APK mobile con EAS: `npx eas build --profile preview --platform android` desde `apps/mobile/`. El perfil `preview` usa `autoIncrement: true`, genera APK interno, e inyecta `EXPO_PUBLIC_API_URL`. Requiere `eas-cli` instalado globalmente y sesión iniciada.
+- API Railway usa `/railway.json`. Predeploy ejecuta migraciones. Worker Railway debe usar explicitamente `/railway-worker.json`; si no, Railway deploya el API en el worker. Worker no ejecuta migraciones.
+- Vercel: Root Directory = `apps/dashboard`, `NEXT_PUBLIC_API_URL` obligatoria. Si cambia el dominio del dashboard, actualiza `CORS_ORIGINS` y `PUBLIC_REPORT_BASE_URL` en el API y redeploya.
+- EAS: proyecto `@leiverlz1/pristino`. Build 16 finalizado: `55e27fd9-2d86-400b-9022-7c84f2651164`. `eas.json` usa `autoIncrement: true` en preview. `apps/mobile/android/` esta excluido del repo; EAS regenera Android en Linux.
+- Para APK por QR: Play Protect puede analizarlo. No documentes ni implementes bypasses.
+- Las URLs no deben contener `localhost`, valores separados por coma ni rutas concatenadas. `PUBLIC_REPORT_BASE_URL` acepta una sola URL.
