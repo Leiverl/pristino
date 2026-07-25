@@ -1,3 +1,4 @@
+import { callAssistantApi } from './assistant-api';
 import type {
   AssistantAction,
   AssistantContext,
@@ -33,21 +34,62 @@ export function createAssistantGreeting(context: AssistantContext) {
   return `Hola, ${firstName}. Estoy listo para ayudarte con el lote ${context.selectedLot.batchCode}. Pregúntame por su semáforo, laboratorio, reportes o siguiente paso.`;
 }
 
-export function runAssistantCommand(
+export async function runAssistantCommand(
   rawInput: string,
   context: AssistantContext,
-): AssistantReply {
+): Promise<AssistantReply> {
   const input = rawInput.trim();
+  if (!input) {
+    return { text: 'Escribe o dicta una consulta para continuar.', actions: [] };
+  }
+
+  const aiReply = await callAssistantApi(input, context);
+  if (aiReply) {
+    const actions = translateActions(aiReply.actions);
+    return { text: aiReply.text, actions };
+  }
+
+  return ruleBasedRun(input, context);
+}
+
+function translateActions(
+  rawActions: Array<{ type: string; lotId?: string; mode?: string; draft?: Record<string, unknown> }>,
+): AssistantAction[] {
+  return rawActions
+    .filter((a) => a.type)
+    .map((a) => {
+      if (a.type === 'select-lot' && a.lotId) {
+        return { type: 'select-lot' as const, lotId: a.lotId };
+      }
+      if (a.type === 'navigate' && a.mode) {
+        return { type: 'navigate' as const, mode: a.mode as AssistantMode };
+      }
+      if (a.type === 'prepare-inspection' && a.lotId && a.draft) {
+        return {
+          type: 'prepare-inspection' as const,
+          lotId: a.lotId,
+          draft: a.draft as AssistantInspectionDraft,
+        };
+      }
+      if (a.type === 'prepare-health' && a.lotId && a.draft) {
+        return {
+          type: 'prepare-health' as const,
+          lotId: a.lotId,
+          draft: a.draft as AssistantHealthDraft,
+        };
+      }
+      return null;
+    })
+    .filter((a): a is AssistantAction => a !== null);
+}
+
+function ruleBasedRun(
+  input: string,
+  context: AssistantContext,
+): AssistantReply {
   const normalized = normalize(input);
   const actions: AssistantAction[] = [];
   const mentionedLot = findMentionedLot(normalized, context.lots);
-
-  if (!input) {
-    return {
-      text: 'Escribe o dicta una consulta para continuar.',
-      actions,
-    };
-  }
 
   if (mentionedLot && mentionedLot.id !== context.selectedLot?.id) {
     actions.push({ type: 'select-lot', lotId: mentionedLot.id });

@@ -2403,6 +2403,8 @@ function PristinoApp() {
             workers: availableWorkers,
             pendingCount,
             hasCapturedPhoto: Boolean(capturedPhotoUri),
+            apiUrl,
+            token,
           }}
           onClose={() => setAssistantVisible(false)}
           onAction={handleAssistantAction}

@@ -106,6 +106,7 @@ export function PristinoAssistant({
   const [isListening, setIsListening] = useState(false);
   const [isStartingListening, setIsStartingListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [voiceProfile, setVoiceProfile] = useState<AssistantVoiceProfile>('female');
@@ -207,13 +208,14 @@ export function PristinoAssistant({
     }
 
     pendingTraceQueryRef.current = null;
-    const reply = runAssistantCommand(pendingQuery.input, context);
-    setMessages((current) => [
-      ...current,
-      createMessage('assistant', reply.text),
-    ]);
-    reply.actions.forEach(onAction);
-    speak(reply.text);
+    runAssistantCommand(pendingQuery.input, context).then((reply) => {
+      setMessages((current) => [
+        ...current,
+        createMessage('assistant', reply.text),
+      ]);
+      reply.actions.forEach(onAction);
+      speak(reply.text);
+    });
   }, [context, onAction, visible]);
 
   useSpeechRecognitionEvent('start', () => {
@@ -236,7 +238,7 @@ export function PristinoAssistant({
     if (!event.isFinal || transcript === finalTranscriptRef.current) return;
     finalTranscriptRef.current = transcript;
     setInput('');
-    processInput(transcript);
+    void processInput(transcript);
   });
 
   useSpeechRecognitionEvent('error', (event) => {
@@ -287,19 +289,24 @@ export function PristinoAssistant({
     });
   }
 
-  function processInput(text: string) {
+  async function processInput(text: string) {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    const reply = runAssistantCommand(trimmed, context);
-    pendingTraceQueryRef.current = reply.retryAfterTrace ?? null;
-    setMessages((current) => [
-      ...current,
-      createMessage('user', trimmed),
-      createMessage('assistant', reply.text),
-    ]);
-    reply.actions.forEach(onAction);
-    setSpeechNotice(null);
-    speak(reply.text);
+    if (!trimmed || isProcessing) return;
+    setIsProcessing(true);
+    try {
+      const reply = await runAssistantCommand(trimmed, context);
+      pendingTraceQueryRef.current = reply.retryAfterTrace ?? null;
+      setMessages((current) => [
+        ...current,
+        createMessage('user', trimmed),
+        createMessage('assistant', reply.text),
+      ]);
+      reply.actions.forEach(onAction);
+      setSpeechNotice(null);
+      speak(reply.text);
+    } finally {
+      setIsProcessing(false);
+    }
   }
 
   function handleSend() {
@@ -307,7 +314,7 @@ export function PristinoAssistant({
     const currentInput = input;
     setInput('');
     finalTranscriptRef.current = '';
-    processInput(currentInput);
+    void processInput(currentInput);
   }
 
   async function handleMicrophone() {
@@ -605,11 +612,18 @@ export function PristinoAssistant({
               </View>
             );
           })}
-          {isListening ? (
+            {isListening ? (
             <View style={assistantStyles.listeningRow}>
               <ActivityIndicator size="small" color={colors.coral} />
               <Text style={[assistantStyles.listeningText, { color: colors.coral }]}>
                 Escuchando...
+              </Text>
+            </View>
+          ) : isProcessing ? (
+            <View style={assistantStyles.listeningRow}>
+              <ActivityIndicator size="small" color={colors.coral} />
+              <Text style={[assistantStyles.listeningText, { color: colors.coral }]}>
+                Pensando...
               </Text>
             </View>
           ) : null}
@@ -657,7 +671,7 @@ export function PristinoAssistant({
                       backgroundColor: pressed ? colors.petrolPressed : colors.harborDeep,
                     },
                   ]}
-                  onPress={() => processInput(prompt)}
+                  onPress={() => void processInput(prompt)}
                   accessibilityRole="button"
                 >
                   <Text style={[assistantStyles.suggestionText, { color: colors.saltMuted }]}>
@@ -682,7 +696,7 @@ export function PristinoAssistant({
                 },
               ]}
               onPress={() => void handleMicrophone()}
-              disabled={isStartingListening}
+              disabled={isStartingListening || isProcessing}
               accessibilityRole="button"
               accessibilityLabel={
                 isStartingListening
@@ -714,7 +728,7 @@ export function PristinoAssistant({
               ]}
               value={input}
               onChangeText={setInput}
-              placeholder={isListening ? 'Estoy escuchando...' : 'Pregunta o da una instrucción'}
+              placeholder={isListening ? 'Estoy escuchando...' : isProcessing ? 'Pensando...' : 'Pregunta o da una instrucción'}
               placeholderTextColor={colors.kelpDeep}
               multiline
               maxLength={500}
@@ -738,10 +752,10 @@ export function PristinoAssistant({
                 },
               ]}
               onPress={handleSend}
-              disabled={!input.trim()}
+              disabled={!input.trim() || isProcessing}
               accessibilityRole="button"
               accessibilityLabel="Enviar mensaje"
-              accessibilityState={{ disabled: !input.trim() }}
+              accessibilityState={{ disabled: !input.trim() || isProcessing }}
             >
               <Ionicons name="arrow-up" size={23} color={colors.ink} />
             </Pressable>

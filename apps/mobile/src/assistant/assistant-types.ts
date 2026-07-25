@@ -82,6 +82,8 @@ export type AssistantContext = {
   workers: AssistantWorker[];
   pendingCount: number;
   hasCapturedPhoto: boolean;
+  apiUrl: string;
+  token: string | null;
 };
 
 export type AssistantInspectionDraft = {
