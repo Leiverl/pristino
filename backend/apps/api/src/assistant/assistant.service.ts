@@ -7,7 +7,7 @@ export class AssistantService {
   private readonly logger = new Logger(AssistantService.name);
   private readonly geminiApiKey: string;
   private readonly geminiApiUrl =
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
 
   constructor(private readonly configService: ConfigService) {
     this.geminiApiKey = this.configService.get<string>('GEMINI_API_KEY') ?? '';
