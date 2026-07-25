@@ -5,10 +5,8 @@ export type WssvInferenceResult = {
   wssvDetected: boolean | null;
   confidence: number | null;
   lesionCount: number | null;
-  classProbabilities: {
-    healthy: number;
-    wssv: number;
-  };
+  classProbabilities: Record<string, number>;
+  dominantClass: string;
   durationMs: number;
   modelVersion: string;
 };
@@ -24,3 +22,9 @@ export type WssvAnalysisState =
   | { status: 'running' }
   | { status: 'complete'; result: WssvInferenceResult }
   | { status: 'error'; message: string };
+
+export type LiveDetectionResult = {
+  dominantClass: string;
+  probability: number;
+  verdict: WssvVerdict;
+};

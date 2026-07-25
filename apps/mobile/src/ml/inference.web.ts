@@ -1,7 +1,7 @@
 import manifest from './model-manifest.json';
 import type { CapturedPhoto, WssvInferenceResult } from './wssv-types';
 
-export type { WssvAnalysisState, WssvInferenceResult } from './wssv-types';
+export type { WssvAnalysisState, WssvInferenceResult, LiveDetectionResult } from './wssv-types';
 
 export type InferenceAvailability = {
   available: boolean;
@@ -16,7 +16,7 @@ export function getInferenceAvailability(): InferenceAvailability {
     validated: manifest.wssv.validated,
     modelVersion: manifest.wssv.version,
     reason:
-      'El cribado YOLO11n se ejecuta localmente en el APK. En navegador puedes completar la evaluación manual.',
+      'El cribado visual se ejecuta localmente en el APK. En navegador puedes completar la evaluación manual.',
   };
 }
 

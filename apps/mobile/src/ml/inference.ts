@@ -7,7 +7,7 @@ import manifest from './model-manifest.json';
 import { postprocessWssvOutput } from './wssv-postprocess';
 import type { CapturedPhoto, WssvInferenceResult } from './wssv-types';
 
-export type { WssvAnalysisState, WssvInferenceResult } from './wssv-types';
+export type { WssvAnalysisState, WssvInferenceResult, LiveDetectionResult } from './wssv-types';
 
 export type InferenceAvailability = {
   available: boolean;
@@ -16,7 +16,7 @@ export type InferenceAvailability = {
   reason: string;
 };
 
-const modelAsset = require('../../assets/models/wssv-yolo11n-cls-224-fp32.tflite');
+const modelAsset = require('../../assets/models/wssv-tm-224-fp32.tflite');
 const imageSize = manifest.wssv.inputShape[2];
 let modelPromise: Promise<TfliteModel> | null = null;
 
@@ -103,7 +103,7 @@ function assertModelContract(model: TfliteModel) {
     output.dataType !== manifest.wssv.inputType ||
     !sameShape(output.shape, manifest.wssv.outputShape)
   ) {
-    throw new Error('El tensor de salida no coincide con el manifiesto YOLO11n-cls WSSV.');
+    throw new Error('El tensor de salida no coincide con el manifiesto Teachable Machine WSSV.');
   }
 }
 

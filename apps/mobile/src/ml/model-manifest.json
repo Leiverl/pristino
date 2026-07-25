@@ -1,18 +1,18 @@
 {
   "wssv": {
-    "version": "wssv-yolo11n-cls-224-fp32-2026-07-22",
+    "version": "wssv-tm-224-fp32-2026-07-25",
     "validated": false,
-    "asset": "../../assets/models/wssv-yolo11n-cls-224-fp32.tflite",
-    "sha256": "85ef0dc5144a0dfb4f680b41f555479c27e28948355e7a7a22278760ff6c7598",
-    "architecture": "Ultralytics YOLO11n-cls",
+    "asset": "../../assets/models/wssv-tm-224-fp32.tflite",
+    "sha256": "80d1bb9373676aebd8e89599f56c9c29062137ac63aaa4225dc47465213e65e7",
+    "architecture": "Teachable Machine",
     "task": "classify",
-    "exportedAt": "2026-07-22T19:54:09.000Z",
-    "exporterVersion": "Ultralytics 8.3.169 / onnx2tf 2.6.7",
+    "exportedAt": "2026-07-25T00:00:00.000Z",
+    "exporterVersion": "Teachable Machine",
     "embeddedMetadataLicense": "UNVERIFIED",
     "inputShape": [1, 224, 224, 3],
     "inputType": "float32",
-    "outputShape": [1, 2],
-    "classes": ["Healthy", "WSSV"],
+    "outputShape": [1, 4],
+    "classes": ["sano", "Branquias Negras", "WSSV", "WSSV y Branquias Negras"],
     "confidenceThreshold": 0.6
   },
   "metabisulfite": {

@@ -41,11 +41,13 @@ import {
   hasExactApiOrigin,
   resolveApiConfiguration,
 } from './src/api-config';
+import * as ImagePicker from 'expo-image-picker';
 import {
   getInferenceAvailability,
   runWssvInference,
   type WssvAnalysisState,
   type WssvInferenceResult,
+  type LiveDetectionResult,
 } from './src/ml/inference';
 import {
   AssistantLauncher,
@@ -470,6 +472,7 @@ function PristinoApp() {
   const insets = useSafeAreaInsets();
   const inferenceAvailability = getInferenceAvailability();
   const cameraRef = useRef<CameraView | null>(null);
+  const liveDetectionRef = useRef<boolean>(false);
   const busyRef = useRef(false);
   const toastIdRef = useRef(0);
   const inspectionRequestIdRef = useRef(Crypto.randomUUID());
@@ -504,6 +507,7 @@ function PristinoApp() {
   const [wssvAnalysis, setWssvAnalysis] = useState<WssvAnalysisState>({ status: 'idle' });
   const [showCamera, setShowCamera] = useState(false);
   const [cameraReviewPhoto, setCameraReviewPhoto] = useState<CapturedPhoto | null>(null);
+  const [liveResult, setLiveResult] = useState<LiveDetectionResult | null>(null);
   const [lastInspection, setLastInspection] = useState<InspectionResponse | null>(null);
   const [lastReport, setLastReport] = useState<ReportResponse | null>(null);
   const [lastAnchor, setLastAnchor] = useState<AnchorResponse | null>(null);
@@ -778,12 +782,49 @@ function PristinoApp() {
   function closeCamera() {
     setShowCamera(false);
     setCameraReviewPhoto(null);
+    setLiveResult(null);
   }
 
   function openCamera() {
     clearMessages();
     setCameraReviewPhoto(null);
+    setLiveResult(null);
     setShowCamera(true);
+  }
+
+  async function handleLiveFrame(photo: CapturedPhoto): Promise<LiveDetectionResult | null> {
+    try {
+      const result = await runWssvInference(photo);
+      return {
+        dominantClass: result.dominantClass,
+        probability: result.confidence ?? 0,
+        verdict: result.verdict,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function handleGalleryPhoto() {
+    clearMessages();
+    try {
+      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permissionResult.granted) {
+        showToast('Permiso de galería no concedido.', 'error');
+        return;
+      }
+      const pickerResult = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.82,
+        aspect: [4, 3],
+      });
+      if (pickerResult.canceled) return;
+      const asset = pickerResult.assets[0];
+      if (!asset) return;
+      setCameraReviewPhoto({ uri: asset.uri, width: asset.width, height: asset.height });
+    } catch (galleryError) {
+      handleError(galleryError);
+    }
   }
 
   function resetInspectionDraft() {
@@ -1646,7 +1687,7 @@ function PristinoApp() {
                         </ActiveLotPicker>
                       ) : null}
 
-                      {canWrite && inspectionStage === 'photo' ? (
+                          {canWrite && inspectionStage === 'photo' ? (
                         <Card code="02 / EVIDENCIA" title="Captura y confirma la fotografía">
                           <SelectedLotStrip lot={selectedLot} />
                           {!cameraPermission ? (
@@ -1658,7 +1699,7 @@ function PristinoApp() {
                               reduceMotion={reduceMotion}
                             />
                           ) : (
-                            <>
+                            <View style={styles.photoActionsRow}>
                               <ActionButton
                                 label={capturedPhotoUri ? 'Tomar otra foto' : 'Abrir cámara'}
                                 onPress={openCamera}
@@ -1666,7 +1707,14 @@ function PristinoApp() {
                                 variant="secondary"
                                 reduceMotion={reduceMotion}
                               />
-                            </>
+                              <ActionButton
+                                label="Seleccionar de galería"
+                                onPress={handleGalleryPhoto}
+                                disabled={isPending}
+                                variant="quiet"
+                                reduceMotion={reduceMotion}
+                              />
+                            </View>
                           )}
                           {capturedPhotoUri ? (
                             <View style={styles.photoProof}>
@@ -2332,10 +2380,12 @@ function PristinoApp() {
         reviewPhoto={cameraReviewPhoto}
         isPending={isPending}
         reduceMotion={reduceMotion}
+        liveResult={liveResult}
         onClose={closeCamera}
         onCapture={handleCapturePhoto}
-        onRetake={() => setCameraReviewPhoto(null)}
+        onRetake={() => { setCameraReviewPhoto(null); setLiveResult(null); }}
         onConfirm={handleConfirmCapturedPhoto}
+        onLiveFrame={handleLiveFrame}
       />
       {me ? (
         <PristinoAssistant
@@ -3447,27 +3497,79 @@ function CameraCaptureModal({
   reviewPhoto,
   isPending,
   reduceMotion,
+  liveResult,
   onClose,
   onCapture,
   onRetake,
   onConfirm,
+  onLiveFrame,
 }: {
   visible: boolean;
   cameraRef: { current: CameraView | null };
   reviewPhoto: CapturedPhoto | null;
   isPending: boolean;
   reduceMotion: boolean;
+  liveResult: LiveDetectionResult | null;
   onClose: () => void;
   onCapture: () => void;
   onRetake: () => void;
   onConfirm: () => void;
+  onLiveFrame: (photo: CapturedPhoto) => Promise<LiveDetectionResult | null>;
 }) {
   const { colors, styles } = useTheme();
   const insets = useSafeAreaInsets();
   const isReviewing = Boolean(reviewPhoto);
+  const liveLoopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!visible || isReviewing || isPending) {
+      if (liveLoopRef.current) {
+        clearTimeout(liveLoopRef.current);
+        liveLoopRef.current = null;
+      }
+      return;
+    }
+
+    let stopped = false;
+
+    async function captureLiveFrame() {
+      if (stopped || !cameraRef.current) return;
+      try {
+        const photo = await cameraRef.current.takePictureAsync({ quality: 0.3 });
+        if (stopped || !photo) return;
+        onLiveFrame({ uri: photo.uri, width: photo.width, height: photo.height });
+      } catch {
+      }
+      if (!stopped) {
+        liveLoopRef.current = setTimeout(captureLiveFrame, 800);
+      }
+    }
+
+    liveLoopRef.current = setTimeout(captureLiveFrame, 500);
+
+    return () => {
+      stopped = true;
+      if (liveLoopRef.current) {
+        clearTimeout(liveLoopRef.current);
+        liveLoopRef.current = null;
+      }
+    };
+  }, [visible, isReviewing, isPending, cameraRef, onLiveFrame]);
 
   // Unmount native camera resources while the capture flow is closed.
   if (!visible) return null;
+
+  const liveBadgeColor = liveResult
+    ? liveResult.verdict === 'WSSV_CANDIDATE'
+      ? colors.trafficRed
+      : liveResult.verdict === 'HEALTHY_CANDIDATE'
+        ? colors.trafficGreen
+        : colors.trafficYellow
+    : undefined;
+
+  const liveBadgeLabel = liveResult
+    ? `${liveResult.dominantClass} ${(liveResult.probability * 100).toFixed(0)}%`
+    : null;
 
   return (
     <Modal
@@ -3507,6 +3609,12 @@ function CameraCaptureModal({
             </Text>
           </View>
         </View>
+
+        {!isReviewing && liveBadgeLabel ? (
+          <View pointerEvents="none" style={[styles.cameraLiveBadge, { backgroundColor: liveBadgeColor }]}>
+            <Text style={styles.cameraLiveBadgeText}>{liveBadgeLabel}</Text>
+          </View>
+        ) : null}
 
         <View style={[styles.cameraBottomDock, { paddingBottom: Math.max(insets.bottom, 24) }]}>
           {isReviewing ? (
@@ -3579,6 +3687,12 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
 
   const { result } = analysis;
   const presentation = getWssvPresentation(result, colors);
+  const classLabels: Record<string, string> = {
+    sano: 'Sano',
+    'Branquias Negras': 'Branquias Negras',
+    WSSV: 'WSSV',
+    'WSSV y Branquias Negras': 'WSSV + BG',
+  };
   return (
     <View style={styles.mlPanel} accessibilityLiveRegion="polite">
       <View style={styles.mlPanelHeader}>
@@ -3589,8 +3703,11 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
       </View>
       <Text style={styles.mlPanelText} selectable>{presentation.description}</Text>
       <View style={styles.mlStats}>
-        <Text style={styles.mlStat} selectable>WSSV {formatPercentage(result.classProbabilities.wssv)}</Text>
-        <Text style={styles.mlStat} selectable>Saludable {formatPercentage(result.classProbabilities.healthy)}</Text>
+        {Object.entries(result.classProbabilities).map(([cls, prob]) => (
+          <Text key={cls} style={[styles.mlStat, cls === result.dominantClass ? { borderColor: presentation.color, color: presentation.color } : null]} selectable>
+            {classLabels[cls] ?? cls} {formatPercentage(prob)}
+          </Text>
+        ))}
       </View>
     </View>
   );
@@ -4285,6 +4402,13 @@ function getWssvPresentation(result: WssvInferenceResult, colors: ThemeColors) {
     };
   }
   if (result.verdict === 'HEALTHY_CANDIDATE') {
+    if (result.dominantClass === 'Branquias Negras') {
+      return {
+        color: colors.trafficYellow,
+        title: 'Revisión de branquias recomendada',
+        description: 'El modelo detectó apariencia de branquias oscuras. Se recomienda una revisión visual adicional.',
+      };
+    }
     return {
       color: colors.trafficGreen,
       title: 'Resultado visual favorable',
@@ -5127,6 +5251,21 @@ function createStyles(colors: ThemeColors) {
     borderStyle: 'dashed',
   },
   cameraTopBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18 },
+  cameraLiveBadge: {
+    position: 'absolute',
+    bottom: 110,
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  cameraLiveBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
   cameraCloseButton: {
     width: 44,
     height: 44,
@@ -5167,6 +5306,7 @@ function createStyles(colors: ThemeColors) {
   cameraPrimaryAction: { backgroundColor: colors.coral },
   cameraSecondaryActionText: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '800' },
   cameraPrimaryActionText: { color: colors.harborDeep, fontSize: 13, lineHeight: 18, fontWeight: '800' },
+  photoActionsRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   photoProof: { gap: 12 },
   previewImage: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: colors.harborDeep, resizeMode: 'cover' },
   mlPanel: {
