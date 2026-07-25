@@ -34,14 +34,7 @@ export class AssistantService {
             generationConfig: {
               temperature: 0.3,
               maxOutputTokens: 512,
-              responseMimeType: 'application/json',
             },
-            safetySettings: [
-              { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-              { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-              { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-              { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-            ],
           }),
         },
       );
@@ -59,6 +52,7 @@ export class AssistantService {
       const reply = this.parseGeminiResponse(data);
 
       if (!reply) {
+        this.logger.warn(`Gemini response parse failed: ${data.candidates?.[0]?.content?.parts?.[0]?.text?.substring(0, 200)}`);
         return {
           text: 'No entendí bien tu consulta. Podés reformularla o pedir ayuda con "¿qué puedes hacer?".',
           actions: [],
@@ -117,9 +111,16 @@ Mensaje del usuario: ${message}`;
 
   private parseGeminiResponse(data: GeminiResponse): AssistantChatResponseDto | null {
     try {
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) return null;
-      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) return null;
+
+      let jsonText = rawText.trim();
+      const jsonMatch = jsonText.match(/```(?:json)?\s*([\s\S]*?)```/);
+      if (jsonMatch) {
+        jsonText = jsonMatch[1].trim();
+      }
+
+      const parsed = JSON.parse(jsonText) as Record<string, unknown>;
       if (typeof parsed.text !== 'string' || !parsed.text.trim()) return null;
       const actions = Array.isArray(parsed.actions) ? parsed.actions : [];
       return {
