@@ -1,0 +1,43 @@
+export const lightColors = {
+  harbor: '#F2F4EE',
+  harborDeep: '#E9EEE7',
+  petrol: '#FFFFFF',
+  petrolRaised: '#EDF2EC',
+  petrolPressed: '#E1E8E1',
+  line: '#D6DED6',
+  lineStrong: '#A9B9B0',
+  salt: '#11221D',
+  saltMuted: '#40534B',
+  kelp: '#5B6F66',
+  kelpDeep: '#93A59C',
+  coral: '#BC442D',
+  coralPressed: '#9F3622',
+  ink: '#FFFDF8',
+  trafficGreen: '#1F7A4C',
+  trafficYellow: '#8A6100',
+  trafficRed: '#B23A32',
+  trafficUnknown: '#5E7269',
+} as const;
+
+export type ThemeColors = { [Key in keyof typeof lightColors]: string };
+
+export const darkColors: ThemeColors = {
+  harbor: '#0A1411',
+  harborDeep: '#07100D',
+  petrol: '#0F1E19',
+  petrolRaised: '#152820',
+  petrolPressed: '#1B332A',
+  line: '#223B33',
+  lineStrong: '#38564C',
+  salt: '#EEF0E7',
+  saltMuted: '#B8C6BE',
+  kelp: '#91A69C',
+  kelpDeep: '#5D746A',
+  coral: '#F07457',
+  coralPressed: '#D96045',
+  ink: '#08130F',
+  trafficGreen: '#6FD096',
+  trafficYellow: '#E8BE62',
+  trafficRed: '#FF8A80',
+  trafficUnknown: '#9DB3A8',
+};

@@ -733,7 +733,6 @@ export function DashboardShell() {
       <main className="app-frame loading-frame">
         <section className="loading-manifest" aria-live="polite">
           <Brand linked={false} />
-          <p className="manifest-code">PRT / Configuración</p>
           <h1>Dashboard no configurado</h1>
           <StatusMessage
             error="No se pudo establecer la conexión del dashboard. Contacte al administrador del sitio."
@@ -749,8 +748,7 @@ export function DashboardShell() {
       <main className="app-frame loading-frame" aria-busy={!error}>
         <section className="loading-manifest" aria-live="polite">
           <Brand linked={false} />
-          <p className="manifest-code">PRT / Sesión de operaciones</p>
-          <h1>{error ? 'No fue posible abrir el manifiesto' : 'Recuperando manifiesto operativo'}</h1>
+          <h1>{error ? 'No fue posible cargar el panel' : 'Cargando el panel'}</h1>
           {error ? (
             <>
               <StatusMessage error={error} success={null} />
@@ -781,11 +779,10 @@ export function DashboardShell() {
         <div className="shell auth-layout">
           <section className="auth-copy">
             <Brand linked={false} />
-            <p className="eyebrow">Control preexportación / Ecuador</p>
             <h1>Custodia clara antes del embarque.</h1>
             <p className="auth-copy__intro">
-              Lotes, inspecciones y evidencia de mercado organizados como un manifiesto
-              verificable, desde planta hasta puerto de destino.
+              Lotes, inspecciones y evidencia de mercado ordenados en un expediente verificable,
+              desde planta hasta puerto de destino.
             </p>
             <TraceRail
               items={[
@@ -800,8 +797,7 @@ export function DashboardShell() {
 
           <section className="auth-panel" aria-labelledby="auth-title">
             <header className="auth-panel__header">
-              <p className="manifest-code">Demostración para jurado</p>
-              <h2 id="auth-title">Terminal de operaciones</h2>
+              <h2 id="auth-title">Ingreso al panel</h2>
               <p>Seleccione un perfil demo o escriba las credenciales de su organización.</p>
             </header>
 
@@ -809,7 +805,7 @@ export function DashboardShell() {
               onSelect={(account) => {
                 setLoginForm({ email: account.email, password: account.password });
                 setLoginFormVersion((current) => current + 1);
-                setSuccess(`Acceso ${account.role.toLowerCase()} cargado. Presione “Abrir manifiesto”.`);
+                setSuccess(`Acceso ${account.role.toLowerCase()} cargado. Presione «Ingresar».`);
               }}
             />
 
@@ -839,7 +835,7 @@ export function DashboardShell() {
                   onChange={(value) => setLoginForm((current) => ({ ...current, password: value }))}
                 />
                 <button className="button" type="submit" disabled={isPending}>
-                  {isPending ? 'Procesando…' : 'Abrir manifiesto'}
+                  {isPending ? 'Ingresando…' : 'Ingresar'}
                 </button>
               </fieldset>
             </form>
@@ -895,7 +891,16 @@ export function DashboardShell() {
               onClick={toggleTheme}
               aria-label={theme === 'light' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
             >
-              {theme === 'light' ? '\u263E' : '\u2600'}
+              {theme === 'light' ? (
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.8A8.6 8.6 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+                </svg>
+              ) : (
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              )}
             </button>
             <div className="session-block">
               <div className="session-block__identity">
@@ -916,7 +921,6 @@ export function DashboardShell() {
             <div className="tab-panel" id="panel-resumen" role="tabpanel" aria-label="Resumen">
               <section className="overview">
                 <div>
-                  <p className="eyebrow">Manifiesto operativo / Sesión activa</p>
                   <h1>Control de embarque, {me.name.split(' ')[0]}.</h1>
                   <p className="overview__intro">
                     Una lectura consolidada de lotes, inspecciones y reglas de mercado para
@@ -1585,10 +1589,9 @@ function DemoAccountSelector({
     <section className="demo-access" aria-labelledby="demo-access-title">
       <div className="demo-access__head">
         <div>
-          <p className="manifest-code">Acceso inmediato</p>
           <h3 id="demo-access-title">Credenciales de prueba</h3>
         </div>
-        <span className="demo-access__badge">DEMO</span>
+        <span className="demo-access__badge">Demo</span>
       </div>
       <div className="demo-access__accounts">
         {DEMO_ACCOUNTS.map((account) => (

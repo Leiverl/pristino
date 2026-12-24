@@ -133,7 +133,6 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
                   <span className="brand__descriptor">{t.snapshotDescriptor}</span>
                 </span>
               </span>
-              <p className="eyebrow">{t.publicManifest}</p>
               <h1 className="report-title">{t.configurationError}</h1>
               <p className="report-intro" role="alert">{t.configurationErrorDetail}</p>
             </div>
@@ -187,7 +186,6 @@ export default async function PublicReportPage({ params }: PublicReportPageProps
                 <span className="brand__descriptor">{t.snapshotDescriptor}</span>
               </span>
             </a>
-            <p className="eyebrow">{t.publicManifest}</p>
             <h1 className="report-title">{t.report} {report.lot.batchCode}</h1>
             <p className="report-intro">{t.description}</p>
           </div>

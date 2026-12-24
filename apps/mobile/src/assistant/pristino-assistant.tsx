@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SecureStore from '../secure-storage';
+import { applyPlexTypography } from '../design/typography';
 import { createAssistantGreeting, runAssistantCommand } from './assistant-engine';
 import type {
   AssistantAction,
@@ -448,15 +449,15 @@ export function PristinoAssistant({
             },
           ]}
         >
-          <View style={[assistantStyles.assistantMark, { backgroundColor: colors.coral }]}>
-            <Ionicons name="sparkles" size={22} color={colors.ink} />
+          <View style={[assistantStyles.assistantMark, { backgroundColor: colors.salt }]}>
+            <Ionicons name="compass-outline" size={22} color={colors.ink} />
           </View>
           <View style={assistantStyles.headerCopy}>
             <Text style={[assistantStyles.title, { color: colors.salt }]}>Copiloto Pristino</Text>
             <View style={assistantStyles.presenceRow}>
-              <View style={[assistantStyles.presenceDot, { backgroundColor: colors.coral }]} />
+              <View style={[assistantStyles.presenceDot, { backgroundColor: '#2E8B57' }]} />
               <Text style={[assistantStyles.subtitle, { color: colors.kelp }]}>
-                Asistente operativo
+                Asistente de operación
               </Text>
             </View>
           </View>
@@ -508,7 +509,7 @@ export function PristinoAssistant({
 
         {!keyboardVisible ? (
           <View style={[assistantStyles.voicePanel, { borderBottomColor: colors.line }]}>
-            <Text style={[assistantStyles.voiceLabel, { color: colors.kelp }]}>VOZ DE RESPUESTA</Text>
+            <Text style={[assistantStyles.voiceLabel, { color: colors.kelp }]}>Voz de respuesta</Text>
             <View style={assistantStyles.voiceActions}>
               <VoiceChoice
                 label="Femenina"
@@ -567,14 +568,14 @@ export function PristinoAssistant({
               >
                 {!isUser ? (
                   <View style={[assistantStyles.messageAvatar, { backgroundColor: colors.petrolRaised }]}>
-                    <Ionicons name="sparkles" size={15} color={colors.coral} />
+                    <Ionicons name="compass-outline" size={15} color={colors.kelp} />
                   </View>
                 ) : null}
                 <View
                   style={[
                     assistantStyles.messageBubble,
                     isUser
-                      ? { backgroundColor: colors.coral }
+                      ? { backgroundColor: colors.salt }
                       : {
                           backgroundColor: colors.petrol,
                           borderColor: colors.line,
@@ -585,7 +586,7 @@ export function PristinoAssistant({
                   <Text
                     style={[
                       assistantStyles.messageText,
-                      { color: isUser ? colors.ink : colors.saltMuted },
+                      { color: isUser ? colors.ink : colors.salt },
                     ]}
                     selectable
                   >
@@ -746,8 +747,8 @@ export function PristinoAssistant({
                 {
                   backgroundColor: input.trim()
                     ? pressed
-                      ? colors.coralPressed
-                      : colors.coral
+                      ? colors.petrolPressed
+                      : colors.salt
                     : colors.line,
                 },
               ]}
@@ -757,7 +758,7 @@ export function PristinoAssistant({
               accessibilityLabel="Enviar mensaje"
               accessibilityState={{ disabled: !input.trim() || isProcessing }}
             >
-              <Ionicons name="arrow-up" size={23} color={colors.ink} />
+              <Ionicons name="arrow-up" size={22} color={input.trim() ? colors.ink : colors.kelp} />
             </Pressable>
           </View>
           {!keyboardVisible ? (
@@ -791,7 +792,7 @@ export function AssistantLauncher({
         style={({ pressed }) => [
           assistantStyles.launcher,
           {
-            backgroundColor: pressed ? colors.coralPressed : colors.coral,
+            backgroundColor: pressed ? colors.petrolPressed : colors.salt,
             borderColor: colors.petrol,
           },
         ]}
@@ -799,7 +800,7 @@ export function AssistantLauncher({
         accessibilityRole="button"
         accessibilityLabel="Abrir Copiloto Pristino"
       >
-        <Ionicons name="sparkles" size={19} color={colors.ink} />
+        <Ionicons name="compass-outline" size={18} color={colors.ink} />
         <Text style={[assistantStyles.launcherText, { color: colors.ink }]}>Copiloto</Text>
       </Pressable>
     </View>
@@ -888,72 +889,73 @@ function recognitionErrorMessage(error: string) {
   return 'El reconocimiento de voz no está disponible ahora. Puedes continuar escribiendo.';
 }
 
-const assistantStyles = StyleSheet.create({
+const assistantStyles = StyleSheet.create(
+  applyPlexTypography({
   screen: { flex: 1 },
   header: {
-    minHeight: 76,
+    minHeight: 70,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingBottom: 10,
     borderBottomWidth: 1,
   },
   assistantMark: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerCopy: { flex: 1, minWidth: 0, gap: 2 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.2 },
+  title: { fontSize: 18, lineHeight: 23, fontWeight: '600', letterSpacing: -0.15 },
   presenceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   presenceDot: { width: 7, height: 7, borderRadius: 4 },
-  subtitle: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  subtitle: { fontSize: 11.5, lineHeight: 16, fontWeight: '500' },
   iconButton: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   contextBar: {
-    minHeight: 42,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
   },
-  contextText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  contextText: { flex: 1, fontSize: 12.5, lineHeight: 17, fontWeight: '500' },
   voicePanel: {
     paddingHorizontal: 16,
     paddingVertical: 11,
     gap: 8,
     borderBottomWidth: 1,
   },
-  voiceLabel: { fontSize: 10, lineHeight: 14, fontWeight: '900', letterSpacing: 0.65 },
+  voiceLabel: { fontSize: 11, lineHeight: 15, fontWeight: '500' },
   voiceActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   voiceChoice: {
-    minHeight: 40,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 10,
     paddingHorizontal: 11,
   },
-  voiceChoiceText: { fontSize: 12, lineHeight: 17, fontWeight: '800' },
+  voiceChoiceText: { fontSize: 12.5, lineHeight: 17, fontWeight: '500' },
   soundToggle: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     marginLeft: 'auto',
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -970,16 +972,16 @@ const assistantStyles = StyleSheet.create({
   messageAvatar: {
     width: 30,
     height: 30,
-    borderRadius: 10,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },
   messageBubble: {
     maxWidth: '90%',
-    borderRadius: 16,
-    borderBottomLeftRadius: 5,
+    borderRadius: 14,
+    borderBottomLeftRadius: 4,
     paddingHorizontal: 13,
-    paddingVertical: 11,
+    paddingVertical: 10,
   },
   messageText: { fontSize: 15, lineHeight: 22 },
   replayButton: {
@@ -991,7 +993,7 @@ const assistantStyles = StyleSheet.create({
     paddingTop: 7,
     paddingRight: 6,
   },
-  replayText: { fontSize: 11, lineHeight: 15, fontWeight: '800' },
+  replayText: { fontSize: 11.5, lineHeight: 15, fontWeight: '500' },
   listeningRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1000,7 +1002,7 @@ const assistantStyles = StyleSheet.create({
     paddingLeft: 39,
     paddingVertical: 4,
   },
-  listeningText: { fontSize: 13, lineHeight: 18, fontWeight: '800' },
+  listeningText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   composerPanel: {
     gap: 9,
     paddingHorizontal: 12,
@@ -1013,26 +1015,26 @@ const assistantStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: 11,
+    borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   noticeText: { flex: 1, fontSize: 12, lineHeight: 17 },
   suggestions: { gap: 7, paddingRight: 8 },
   suggestion: {
-    minHeight: 34,
+    minHeight: 36,
     justifyContent: 'center',
     borderWidth: 1,
-    borderRadius: 17,
+    borderRadius: 9,
     paddingHorizontal: 11,
   },
-  suggestionText: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  suggestionText: { fontSize: 12.5, lineHeight: 17, fontWeight: '500' },
   composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   micButton: {
     width: 48,
     height: 48,
     borderWidth: 1,
-    borderRadius: 15,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1041,7 +1043,7 @@ const assistantStyles = StyleSheet.create({
     minHeight: 48,
     maxHeight: 108,
     borderWidth: 1,
-    borderRadius: 15,
+    borderRadius: 12,
     paddingHorizontal: 13,
     paddingTop: 12,
     paddingBottom: 10,
@@ -1051,11 +1053,11 @@ const assistantStyles = StyleSheet.create({
   sendButton: {
     width: 48,
     height: 48,
-    borderRadius: 15,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  safetyText: { fontSize: 10, lineHeight: 14, textAlign: 'center', fontWeight: '600' },
+  safetyText: { fontSize: 11, lineHeight: 15, textAlign: 'center', fontWeight: '400' },
   launcherLayer: {
     position: 'absolute',
     right: 14,
@@ -1067,11 +1069,12 @@ const assistantStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    borderWidth: 2,
-    borderRadius: 23,
-    paddingHorizontal: 15,
-    boxShadow: '0 7px 20px rgba(7, 20, 16, 0.2)',
-    elevation: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    boxShadow: '0 4px 12px rgba(7, 16, 13, 0.18)',
+    elevation: 6,
   },
-  launcherText: { fontSize: 13, lineHeight: 18, fontWeight: '900' },
-});
+  launcherText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+}),
+);

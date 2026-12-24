@@ -2,7 +2,21 @@ import { StatusBar } from 'expo-status-bar';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Crypto from 'expo-crypto';
+import { useFonts } from 'expo-font';
+import {
+  IBMPlexMono_400Regular,
+  IBMPlexMono_500Medium,
+  IBMPlexMono_600SemiBold,
+} from '@expo-google-fonts/ibm-plex-mono';
+import {
+  IBMPlexSans_400Regular,
+  IBMPlexSans_500Medium,
+  IBMPlexSans_600SemiBold,
+  IBMPlexSans_700Bold,
+} from '@expo-google-fonts/ibm-plex-sans';
 import * as Network from 'expo-network';
+import { createStyles } from './src/design/styles';
+import { darkColors, lightColors, type ThemeColors } from './src/design/theme';
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -319,50 +333,6 @@ type LotTrace = Lot & {
   reports: TraceReport[];
 };
 
-const lightColors = {
-  harbor: '#EAF0ED',
-  harborDeep: '#F4F7F6',
-  petrol: '#FFFFFF',
-  petrolRaised: '#E8F2EF',
-  petrolPressed: '#DDE9E5',
-  line: '#D7E1DD',
-  lineStrong: '#B5C7BF',
-  salt: '#10251E',
-  saltMuted: '#405A50',
-  kelp: '#5F786E',
-  kelpDeep: '#8FA89E',
-  coral: '#0B6B5D',
-  coralPressed: '#085548',
-  ink: '#FFFFFF',
-  trafficGreen: '#277A4C',
-  trafficYellow: '#946900',
-  trafficRed: '#B54038',
-  trafficUnknown: '#60776E',
-} as const;
-
-type ThemeColors = { [Key in keyof typeof lightColors]: string };
-
-const darkColors: ThemeColors = {
-  harbor: '#0B1A16',
-  harborDeep: '#081411',
-  petrol: '#0E211B',
-  petrolRaised: '#142B24',
-  petrolPressed: '#1B382F',
-  line: '#244039',
-  lineStrong: '#3B5B50',
-  salt: '#F3F1E8',
-  saltMuted: '#C0CEC8',
-  kelp: '#92AA9F',
-  kelpDeep: '#547568',
-  coral: '#55C9B1',
-  coralPressed: '#3DB49D',
-  ink: '#071410',
-  trafficGreen: '#75D39A',
-  trafficYellow: '#F0C66A',
-  trafficRed: '#FF8B82',
-  trafficUnknown: '#A3B7AE',
-};
-
 const themePreferenceKey = 'pristino_theme_v1';
 const themeStyles = {
   light: createStyles(lightColors),
@@ -416,6 +386,24 @@ const apiRequestTimeoutMs = 30_000;
 const photoUploadTimeoutMs = 60_000;
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    IBMPlexSans_400Regular,
+    IBMPlexSans_500Medium,
+    IBMPlexSans_600SemiBold,
+    IBMPlexSans_700Bold,
+    IBMPlexMono_400Regular,
+    IBMPlexMono_500Medium,
+    IBMPlexMono_600SemiBold,
+  });
+
+  if (!fontsLoaded) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F2F4EE' }}>
+        <ActivityIndicator color="#11221D" />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <ThemeProvider>
@@ -1529,11 +1517,10 @@ function PristinoApp() {
                       <View style={styles.demoAccess}>
                         <View style={styles.demoAccessHeader}>
                           <View style={styles.demoAccessTitleGroup}>
-                            <Text style={styles.demoAccessEyebrow}>ACCESO</Text>
                             <Text style={styles.demoAccessTitle}>Credenciales de prueba</Text>
                           </View>
                           <View style={styles.demoBadge}>
-                            <Text style={styles.demoBadgeText}>DEMO</Text>
+                            <Text style={styles.demoBadgeText}>Demo</Text>
                           </View>
                         </View>
                         <View style={styles.demoAccountList}>
@@ -1820,9 +1807,8 @@ function PristinoApp() {
                           inspectionForm.wssvDetected !== null ? (
                             <View style={styles.mlPanel}>
                               <View style={styles.mlPanelHeader}>
-                                <Ionicons name="scan-outline" size={22} color={colors.coral} />
+                                <Ionicons name="scan-outline" size={22} color={colors.kelp} />
                                 <View style={styles.mlPanelCopy}>
-                                  <Text style={styles.mlPanelCode}>WSSV / RESULTADO APLICADO</Text>
                                   <Text style={styles.mlPanelTitle}>
                                     Evaluación automática completada
                                   </Text>
@@ -2342,7 +2328,7 @@ function PristinoApp() {
             )}
 
             <View style={styles.footer}>
-              <Text style={styles.footerMark}>Pristino / Instrumento de campo</Text>
+              <Text style={styles.footerMark}>Pristino</Text>
               <Text style={styles.footerText}>Registro y trazabilidad de cada inspección.</Text>
             </View>
           </View>
@@ -2577,7 +2563,7 @@ function ModeNavigation({
               <Ionicons
                 name={active ? modeIcons[mode.id].active : modeIcons[mode.id].inactive}
                 size={21}
-                color={active ? colors.coral : colors.kelpDeep}
+                color={active ? colors.salt : colors.kelp}
               />
             </View>
             <Text
@@ -2639,18 +2625,16 @@ function WorkflowRail({
 }
 
 function ModeHeading({
-  eyebrow,
   title,
   description,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description: string;
 }) {
   const { styles } = useTheme();
   return (
     <View style={styles.modeHeading}>
-      <Text style={styles.kicker}>{eyebrow}</Text>
       <Text style={styles.modeTitle} accessibilityRole="header">{title}</Text>
       <Text style={styles.modeDescription}>{description}</Text>
     </View>
@@ -2696,7 +2680,6 @@ function OverviewView({
     <View style={styles.modeStack}>
       <View style={[styles.overviewHero, isTablet ? styles.overviewHeroTablet : null]}>
         <View style={styles.overviewHeroCopy}>
-          <Text style={styles.kicker}>MANIFIESTO OPERATIVO / SESIÓN ACTIVA</Text>
           <Text style={styles.overviewTitle} accessibilityRole="header">
             Control de embarque, {me.name.split(' ')[0]}.
           </Text>
@@ -2706,7 +2689,7 @@ function OverviewView({
           </Text>
         </View>
         <View style={styles.custodyStamp}>
-          <Text style={styles.cardCode}>ÁMBITO DE CUSTODIA</Text>
+          <Text style={styles.infoLabel}>Ámbito de custodia</Text>
           <Text style={styles.custodyCompany} selectable>
             {me.company?.name ?? 'Acceso multiempresa'}
           </Text>
@@ -2824,7 +2807,6 @@ function MetricCard({
         <View style={styles.metricIcon}>
           <Ionicons name={icon} size={18} color={toneColor} />
         </View>
-        <View style={[styles.metricMarker, { backgroundColor: toneColor }]} />
       </View>
       <Text style={styles.metricLabel}>{label}</Text>
       <Text style={styles.metricValue} selectable>{value.toLocaleString('es-EC')}</Text>
@@ -2834,14 +2816,13 @@ function MetricCard({
 
 function QuickAction({
   icon,
-  code,
   title,
   description,
   onPress,
   disabled,
 }: {
   icon: IoniconName;
-  code: string;
+  code?: string;
   title: string;
   description: string;
   onPress: () => void;
@@ -2863,14 +2844,13 @@ function QuickAction({
     >
       <View style={styles.quickActionHeader}>
         <View style={styles.quickActionIcon}>
-          <Ionicons name={icon} size={20} color={colors.coral} />
+          <Ionicons name={icon} size={19} color={colors.salt} />
         </View>
-        <Text style={styles.quickActionCode}>{code}</Text>
       </View>
       <Text style={styles.quickActionTitle}>{title}</Text>
       <Text style={styles.quickActionDescription}>{description}</Text>
       <View style={styles.quickActionLinkRow}>
-        <Text style={styles.quickActionLink}>Abrir sección</Text>
+        <Text style={styles.quickActionLink}>Abrir</Text>
         <Ionicons name="arrow-forward" size={15} color={colors.coral} />
       </View>
     </Pressable>
@@ -2988,12 +2968,11 @@ function FactTile({ label, value, isTablet }: { label: string; value: string; is
 }
 
 function Card({
-  code,
   title,
   children,
   compact = false,
 }: {
-  code: string;
+  code?: string;
   title: string;
   children: React.ReactNode;
   compact?: boolean;
@@ -3002,8 +2981,6 @@ function Card({
   return (
     <View style={[styles.card, compact ? styles.cardCompact : null]}>
       <View style={styles.cardHeading}>
-        <Text style={styles.cardCode}>{code}</Text>
-        <View style={styles.cardHeadingRule} />
         <Text style={styles.cardTitle} accessibilityRole="header">{title}</Text>
       </View>
       <View style={styles.cardBody}>{children}</View>
@@ -3602,7 +3579,7 @@ function CameraCaptureModal({
             accessibilityRole="button"
             accessibilityLabel="Cerrar cámara"
           >
-            <Ionicons name="close" size={24} color={colors.salt} />
+            <Ionicons name="close" size={24} color="#F4F2EA" />
           </Pressable>
           <View style={styles.cameraTopCopy}>
             <Text style={styles.cameraTopTitle}>{isReviewing ? 'Revisa la fotografía' : 'Captura de muestra'}</Text>
@@ -3628,7 +3605,7 @@ function CameraCaptureModal({
                 accessibilityRole="button"
                 accessibilityLabel="Tomar otra fotografía"
               >
-                <Ionicons name="refresh-outline" size={19} color={colors.salt} />
+                <Ionicons name="refresh-outline" size={19} color="#F4F2EA" />
                 <Text style={styles.cameraSecondaryActionText}>Tomar de nuevo</Text>
               </Pressable>
               <Pressable
@@ -3638,7 +3615,7 @@ function CameraCaptureModal({
                 accessibilityRole="button"
                 accessibilityLabel="Usar esta fotografía"
               >
-                <Ionicons name="checkmark" size={20} color={colors.harborDeep} />
+                <Ionicons name="checkmark" size={20} color="#11221D" />
                 <Text style={styles.cameraPrimaryActionText}>Usar esta foto</Text>
               </Pressable>
             </View>
@@ -3727,7 +3704,7 @@ function EvidenceNotice({
   return (
     <View style={styles.evidenceNotice}>
       <Text style={styles.evidenceNoticeTitle}>
-        {isModel ? 'ANÁLISIS VISUAL' : 'EVALUACIÓN MANUAL'}
+        {isModel ? 'Análisis visual' : 'Evaluación manual'}
       </Text>
       <Text style={styles.evidenceNoticeText}>
         {inferenceReason ??
@@ -3741,7 +3718,7 @@ function ReadOnlyNotice() {
   const { styles } = useTheme();
   return (
     <View style={styles.readOnlyNotice}>
-      <Text style={styles.readOnlyCode}>MODO CONSULTA / IMPORTADOR</Text>
+      <Text style={styles.readOnlyCode}>Modo consulta</Text>
       <Text style={styles.readOnlyTitle}>Escritura restringida por rol</Text>
       <Text style={styles.bodyText}>
         Puedes consultar lotes, inspecciones, laboratorio, sanidad, estados, reportes y anclajes.
@@ -4828,713 +4805,4 @@ async function clearStoredSession(expectedOrigin?: string) {
     if (storedSession && storedSession.apiOrigin !== expectedOrigin) return;
   }
   await SecureStore.deleteItemAsync(sessionKey);
-}
-
-function createStyles(colors: ThemeColors) {
-  return StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.harborDeep },
-  keyboardView: { flex: 1 },
-  appShell: { flex: 1 },
-  scrollContent: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 76 },
-  content: { width: '100%', alignSelf: 'center', gap: 14 },
-  contentTablet: { maxWidth: 1080, paddingHorizontal: 20 },
-  header: { paddingTop: 2, gap: 10 },
-  headerTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  seal: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#0A2923',
-    overflow: 'hidden',
-  },
-  sealLogo: { width: '100%', height: '100%' },
-  headerCopy: { flex: 1, minWidth: 100 },
-  kicker: { color: colors.kelp, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.7 },
-  title: { color: colors.salt, fontSize: 27, lineHeight: 31, fontWeight: '800', letterSpacing: -0.45 },
-  subtitle: { color: colors.saltMuted, fontSize: 13, lineHeight: 18 },
-  themeToggle: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 12,
-    backgroundColor: colors.petrol,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-  },
-  themeTogglePressed: { backgroundColor: colors.petrolPressed, borderColor: colors.coral },
-  queueBadge: {
-    minWidth: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: colors.coral,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 4,
-  },
-  queueBadgeText: { color: colors.ink, fontSize: 12, lineHeight: 16, fontWeight: '900', textAlign: 'center' },
-  syncContent: { gap: 12 },
-  syncCount: { color: colors.saltMuted, fontSize: 15, lineHeight: 23 },
-  authLayout: { width: '100%', alignItems: 'center', paddingTop: 8 },
-  authPrimary: { width: '100%', maxWidth: 560 },
-  stackLayout: { flexDirection: 'column' },
-  card: {
-    backgroundColor: colors.petrol,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 16,
-    padding: 18,
-  },
-  cardCompact: { padding: 15 },
-  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  cardCode: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.65 },
-  cardHeadingRule: { width: 16, height: 1, backgroundColor: colors.lineStrong },
-  cardTitle: { flex: 1, color: colors.salt, fontSize: 19, lineHeight: 25, fontWeight: '700' },
-  cardBody: { marginTop: 16, gap: 13 },
-  bodyText: { color: colors.saltMuted, fontSize: 15, lineHeight: 23 },
-  helpText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
-  demoAccess: {
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 14,
-    backgroundColor: colors.harborDeep,
-    padding: 12,
-    gap: 10,
-  },
-  demoAccessHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  demoAccessTitleGroup: { flex: 1, gap: 2 },
-  demoAccessEyebrow: {
-    color: colors.coral,
-    fontSize: 10,
-    lineHeight: 14,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-  },
-  demoAccessTitle: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  demoBadge: {
-    borderWidth: 1,
-    borderColor: colors.kelpDeep,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  demoBadgeText: {
-    color: colors.kelp,
-    fontSize: 9,
-    lineHeight: 12,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  demoAccountList: { gap: 8 },
-  demoAccount: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 11,
-    backgroundColor: colors.petrol,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    gap: 3,
-  },
-  demoAccountPressed: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
-  demoAccountHead: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  demoAccountIdentity: { flex: 1 },
-  demoAccountRole: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '800' },
-  demoAccountScope: { color: colors.kelp, fontSize: 11, lineHeight: 15 },
-  demoUseBadge: {
-    borderRadius: 999,
-    backgroundColor: colors.harbor,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-  },
-  demoUseBadgeText: {
-    color: colors.coral,
-    fontSize: 9,
-    lineHeight: 12,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  demoCredential: {
-    color: colors.saltMuted,
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: '600',
-  },
-  demoAccessNote: { color: colors.kelp, fontSize: 11, lineHeight: 16 },
-  adminNotice: {
-    borderLeftWidth: 2,
-    borderLeftColor: colors.kelpDeep,
-    paddingLeft: 12,
-    paddingVertical: 4,
-    gap: 4,
-  },
-  adminNoticeTitle: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.7 },
-  serviceNotice: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: colors.trafficRed,
-    borderRadius: 12,
-    backgroundColor: colors.harbor,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  serviceNoticeText: { flex: 1, color: colors.saltMuted, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  fieldGroup: { gap: 7 },
-  fieldLabel: { color: colors.saltMuted, fontSize: 13, lineHeight: 19, fontWeight: '700' },
-  workerOptions: { gap: 8 },
-  workerOption: {
-    minHeight: 58,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 12,
-    backgroundColor: colors.harborDeep,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 3,
-  },
-  workerOptionActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
-  workerName: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '700' },
-  workerEmail: { color: colors.kelp, fontSize: 13, lineHeight: 18 },
-  inlineNotice: { gap: 9, borderLeftWidth: 2, borderLeftColor: colors.coral, paddingLeft: 11 },
-  input: {
-    minHeight: 48,
-    backgroundColor: colors.harborDeep,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 11,
-    color: colors.salt,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    fontSize: 16,
-  },
-  inputMultiline: { minHeight: 92 },
-  fieldGrid: { flexDirection: 'row', gap: 12 },
-  flexField: { flex: 1, minWidth: 0 },
-  button: {
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 11,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  buttonCompact: { minHeight: 48, paddingHorizontal: 13, paddingVertical: 8 },
-  buttonPrimary: { backgroundColor: colors.coral, borderColor: colors.coral },
-  buttonSecondary: { backgroundColor: colors.petrolRaised, borderColor: colors.lineStrong },
-  buttonQuiet: { backgroundColor: 'transparent', borderColor: colors.line },
-  buttonDisabled: { opacity: 0.42 },
-  buttonText: { fontSize: 14, lineHeight: 19, fontWeight: '700', textAlign: 'center' },
-  buttonTextPrimary: { color: colors.ink },
-  buttonTextSecondary: { color: colors.salt },
-  buttonPendingContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  sessionMeta: { flexDirection: 'row', gap: 16, alignItems: 'center', flexWrap: 'wrap' },
-  sessionIdentity: { flex: 1, minWidth: 200, gap: 3 },
-  sessionCompany: { color: colors.saltMuted, fontSize: 15, lineHeight: 20, fontWeight: '600' },
-  sessionEmail: { color: colors.kelp, fontSize: 13, lineHeight: 18 },
-  sessionActions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  modeNavigation: {
-    flexDirection: 'row',
-    gap: 4,
-    backgroundColor: colors.petrol,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    paddingTop: 7,
-    paddingBottom: 7,
-    paddingHorizontal: 8,
-    boxShadow: '0 -8px 24px rgba(7, 20, 16, 0.08)',
-  },
-  modeButton: {
-    flex: 1,
-    minHeight: 56,
-    borderRadius: 14,
-    paddingVertical: 5,
-    paddingHorizontal: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  modeButtonActive: { backgroundColor: colors.petrolRaised },
-  modeIconShell: { width: 32, height: 25, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
-  modeIconShellActive: { backgroundColor: colors.harbor },
-  modeLabel: { color: colors.saltMuted, fontSize: 10, lineHeight: 14, fontWeight: '700', textAlign: 'center' },
-  modeLabelActive: { color: colors.coral },
-  modeStack: { gap: 14 },
-  modeHeading: { paddingHorizontal: 2, paddingVertical: 8, gap: 5 },
-  modeTitle: { color: colors.salt, fontSize: 27, lineHeight: 33, fontWeight: '800', letterSpacing: -0.4 },
-  modeDescription: { color: colors.saltMuted, fontSize: 15, lineHeight: 23, maxWidth: 680 },
-  overviewHero: {
-    gap: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 16,
-    backgroundColor: colors.harbor,
-    padding: 18,
-  },
-  overviewHeroTablet: { flexDirection: 'row', alignItems: 'stretch' },
-  overviewHeroCopy: { flex: 1.6, minWidth: 0, gap: 6, justifyContent: 'center' },
-  overviewTitle: { color: colors.salt, fontSize: 29, lineHeight: 35, fontWeight: '800', letterSpacing: -0.5 },
-  custodyStamp: {
-    flex: 0.8,
-    minWidth: 240,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 14,
-    backgroundColor: colors.petrol,
-    padding: 16,
-    gap: 8,
-    justifyContent: 'center',
-  },
-  custodyCompany: { color: colors.salt, fontSize: 18, lineHeight: 24, fontWeight: '800' },
-  custodyMeta: { color: colors.kelp, fontSize: 12, lineHeight: 18 },
-  metricGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metricGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
-  metricCard: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    minWidth: 145,
-    minHeight: 110,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 14,
-    backgroundColor: colors.petrol,
-    padding: 14,
-    gap: 8,
-    justifyContent: 'space-between',
-  },
-  metricCardTablet: { flexBasis: '31%', minWidth: 240 },
-  metricHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  metricIcon: {
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 11,
-    backgroundColor: colors.harbor,
-  },
-  metricMarker: { width: 26, height: 3, borderRadius: 2 },
-  metricLabel: { color: colors.kelp, fontSize: 12, lineHeight: 17, fontWeight: '700' },
-  metricValue: { color: colors.salt, fontSize: 30, lineHeight: 35, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  activeLotSummary: { gap: 14 },
-  activeLotSummaryTablet: { flexDirection: 'row', alignItems: 'flex-start' },
-  activeLotPrimary: { flex: 1, minWidth: 220, gap: 5 },
-  activeLotFacts: { flex: 1.5, minWidth: 0, gap: 9 },
-  activeLotCompany: { color: colors.salt, fontSize: 19, lineHeight: 25, fontWeight: '800' },
-  activeLotSpecies: { color: colors.saltMuted, fontSize: 14, lineHeight: 20, fontStyle: 'italic' },
-  quickActionGrid: { gap: 10 },
-  quickActionGridTablet: { flexDirection: 'row' },
-  quickAction: {
-    flex: 1,
-    minHeight: 142,
-    minWidth: 0,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 14,
-    backgroundColor: colors.petrol,
-    padding: 15,
-    gap: 6,
-  },
-  quickActionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  quickActionIcon: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 12,
-    backgroundColor: colors.harbor,
-  },
-  quickActionCode: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.6 },
-  quickActionTitle: { color: colors.salt, fontSize: 17, lineHeight: 23, fontWeight: '800' },
-  quickActionDescription: { flex: 1, color: colors.kelp, fontSize: 14, lineHeight: 20 },
-  quickActionLink: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.35 },
-  quickActionLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  workflowRail: {
-    flexDirection: 'row',
-    gap: 4,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 14,
-    backgroundColor: colors.petrol,
-    padding: 4,
-  },
-  workflowStep: {
-    flex: 1,
-    minHeight: 54,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    borderRadius: 10,
-    paddingHorizontal: 5,
-    paddingVertical: 7,
-    justifyContent: 'center',
-  },
-  workflowStepActive: { borderColor: colors.lineStrong, backgroundColor: colors.petrolRaised },
-  workflowStepDisabled: { opacity: 0.38 },
-  workflowNumber: { color: colors.kelp, fontSize: 10, lineHeight: 13, fontWeight: '800', letterSpacing: 0.45 },
-  workflowNumberActive: { color: colors.coral },
-  workflowLabel: { color: colors.saltMuted, fontSize: 11, lineHeight: 16, fontWeight: '700' },
-  workflowLabelActive: { color: colors.salt },
-  pressedOpacity: { opacity: 0.72 },
-  lotCard: {
-    minHeight: 108,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 14,
-    backgroundColor: colors.petrol,
-    padding: 14,
-    gap: 7,
-  },
-  lotCardActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
-  lotCardPressed: { backgroundColor: colors.petrolPressed },
-  lotPickerGrid: { gap: 10 },
-  lotPickerGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
-  lotPickerItem: { width: '100%' },
-  lotPickerItemTablet: { flexBasis: '48%', flexGrow: 1, minWidth: 300 },
-  lotHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  lotTitle: { flex: 1, color: colors.salt, fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: 0.4 },
-  lotCompany: { color: colors.saltMuted, fontSize: 14, lineHeight: 19 },
-  selectionBox: { borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 5 },
-  selectionBoxActive: { borderColor: colors.coral },
-  selectionBoxText: { color: colors.saltMuted, fontSize: 10, lineHeight: 14, fontWeight: '800', letterSpacing: 0.45 },
-  lotDataRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  lotMeta: { color: colors.kelp, fontSize: 12, lineHeight: 17, fontWeight: '700' },
-  lotCountRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 3 },
-  lotCount: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '700', letterSpacing: 0.25, fontVariant: ['tabular-nums'] },
-  destination: { color: colors.saltMuted, fontSize: 11, lineHeight: 16, letterSpacing: 0.35 },
-  selectedLotStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-    paddingBottom: 10,
-  },
-  selectedLotLabel: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.55 },
-  selectedLotValue: { flexShrink: 1, color: colors.salt, fontSize: 15, fontWeight: '800', textAlign: 'right' },
-  cameraWrapper: { gap: 12 },
-  cameraFrame: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, position: 'relative', overflow: 'hidden', borderRadius: 14, borderWidth: 1, borderColor: colors.lineStrong },
-  camera: { flex: 1 },
-  cameraGuide: { position: 'absolute', top: '5%', left: '16%', width: '68%', aspectRatio: 1, borderWidth: 1, borderColor: colors.saltMuted },
-  cameraModal: { flex: 1, backgroundColor: colors.harborDeep },
-  cameraFullscreen: { ...StyleSheet.absoluteFill },
-  cameraReviewImage: { ...StyleSheet.absoluteFill, resizeMode: 'cover' },
-  cameraContrastLayer: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(5, 20, 20, 0.2)' },
-  cameraGuideFullscreen: {
-    position: 'absolute',
-    top: '21%',
-    left: '9%',
-    width: '82%',
-    aspectRatio: 1,
-    borderRadius: 24,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.86)',
-    borderStyle: 'dashed',
-  },
-  cameraTopBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18 },
-  cameraLiveBadge: {
-    position: 'absolute',
-    bottom: 110,
-    alignSelf: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  cameraLiveBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-  cameraCloseButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(5, 20, 20, 0.62)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-  },
-  cameraTopCopy: { flex: 1, gap: 2 },
-  cameraTopTitle: { color: colors.salt, fontSize: 17, lineHeight: 22, fontWeight: '800' },
-  cameraTopText: { color: 'rgba(255, 255, 255, 0.84)', fontSize: 12, lineHeight: 17, fontWeight: '600' },
-  cameraBottomDock: { marginTop: 'auto', paddingHorizontal: 22, alignItems: 'center' },
-  cameraShutter: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    borderWidth: 4,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(5, 20, 20, 0.36)',
-  },
-  cameraShutterInner: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.salt },
-  cameraReviewActions: { width: '100%', flexDirection: 'row', gap: 10 },
-  cameraActionButton: {
-    flex: 1,
-    minHeight: 52,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-  },
-  cameraSecondaryAction: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.65)', backgroundColor: 'rgba(5, 20, 20, 0.56)' },
-  cameraPrimaryAction: { backgroundColor: colors.coral },
-  cameraSecondaryActionText: { color: colors.salt, fontSize: 13, lineHeight: 18, fontWeight: '800' },
-  cameraPrimaryActionText: { color: colors.harborDeep, fontSize: 13, lineHeight: 18, fontWeight: '800' },
-  photoActionsRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  photoProof: { gap: 12 },
-  previewImage: { width: '100%', maxWidth: 720, alignSelf: 'center', aspectRatio: 4 / 3, borderRadius: 14, backgroundColor: colors.harborDeep, resizeMode: 'cover' },
-  mlPanel: {
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 14,
-    backgroundColor: colors.petrolRaised,
-    padding: 14,
-    gap: 8,
-  },
-  mlPanelHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  mlPanelCopy: { flex: 1, minWidth: 0, gap: 2 },
-  mlPanelCode: { color: colors.coral, fontSize: 10, lineHeight: 14, fontWeight: '800', letterSpacing: 0.55 },
-  mlPanelTitle: { color: colors.salt, fontSize: 16, lineHeight: 21, fontWeight: '800' },
-  mlPanelText: { color: colors.saltMuted, fontSize: 13, lineHeight: 19 },
-  mlSignal: { width: 10, height: 10, borderRadius: 5 },
-  mlStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  mlStat: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    color: colors.kelp,
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: '700',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    fontVariant: ['tabular-nums'],
-  },
-  confirmationRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  confirmationMark: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.kelp },
-  confirmationText: { flex: 1, color: colors.saltMuted, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.4 },
-  switchRow: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-    paddingVertical: 7,
-  },
-  switchCopy: { flex: 1, minWidth: 0 },
-  switchLabel: { color: colors.salt, fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  switchDescription: { color: colors.kelp, fontSize: 14, lineHeight: 20, marginTop: 2 },
-  declarationField: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-    paddingVertical: 7,
-    gap: 5,
-  },
-  declarationOptions: { flexDirection: 'row', gap: 8, marginTop: 5 },
-  declarationOption: {
-    flex: 1,
-    minHeight: 48,
-    borderWidth: 1,
-    borderColor: colors.lineStrong,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  declarationOptionActive: { borderColor: colors.coral, backgroundColor: colors.petrolRaised },
-  declarationOptionDisabled: { opacity: 0.35 },
-  declarationOptionText: { color: colors.saltMuted, fontSize: 14, lineHeight: 19, fontWeight: '700' },
-  declarationOptionTextActive: { color: colors.salt },
-  declarationRequired: { color: colors.coral, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.45 },
-  evidenceNotice: {
-    backgroundColor: colors.harbor,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.kelp,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 4,
-  },
-  evidenceNoticeTitle: { color: colors.saltMuted, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.5 },
-  evidenceNoticeText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
-  evidenceNoticeVersion: { color: colors.saltMuted, fontSize: 11, lineHeight: 16, fontWeight: '700' },
-  readOnlyNotice: { backgroundColor: colors.petrol, borderWidth: 1, borderColor: colors.kelpDeep, borderRadius: 14, padding: 16, gap: 6 },
-  readOnlyCode: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.6 },
-  readOnlyTitle: { color: colors.salt, fontSize: 18, lineHeight: 24, fontWeight: '700' },
-  manifestTable: { borderTopWidth: 1, borderTopColor: colors.lineStrong },
-  manifestRow: { flexDirection: 'row', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 10 },
-  manifestLabel: { flex: 1, color: colors.kelp, fontSize: 12, lineHeight: 18, fontWeight: '700' },
-  manifestValue: { flex: 1.2, color: colors.salt, fontSize: 14, lineHeight: 20, fontWeight: '700', textAlign: 'right' },
-  resultRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line, paddingVertical: 11 },
-  resultCopy: { flex: 1, minWidth: 0, gap: 3 },
-  resultMarket: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  resultReason: { color: colors.saltMuted, fontSize: 14, lineHeight: 20 },
-  traceMeta: { color: colors.kelp, fontSize: 12, lineHeight: 17 },
-  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 16, paddingHorizontal: 9, paddingVertical: 6 },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  resultStatus: { fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.35 },
-  marketRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 10 },
-  marketGrid: { gap: 10 },
-  marketGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
-  marketRuleCard: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 14,
-    backgroundColor: colors.harbor,
-    padding: 14,
-    gap: 10,
-  },
-  marketRuleCardTablet: { flexBasis: '48%', flexGrow: 1, minWidth: 320 },
-  marketRuleHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  marketCopy: { flex: 1, minWidth: 0 },
-  marketLabel: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  marketName: { color: colors.kelp, fontSize: 14, lineHeight: 20 },
-  marketValue: { color: colors.saltMuted, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  marketNotes: { color: colors.saltMuted, fontSize: 14, lineHeight: 20, fontStyle: 'italic' },
-  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  statusBadge: {
-    minHeight: 28,
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  statusBadgeText: { fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.2 },
-  factGrid: { gap: 9 },
-  factGridTablet: { flexDirection: 'row', flexWrap: 'wrap' },
-  factTile: {
-    minHeight: 82,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    backgroundColor: colors.harbor,
-    padding: 12,
-    gap: 7,
-    justifyContent: 'space-between',
-  },
-  factTileTablet: { flexBasis: '23%', flexGrow: 1, minWidth: 190 },
-  factValue: { color: colors.salt, fontSize: 14, lineHeight: 20, fontWeight: '700' },
-  infoRow: { borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 10, gap: 5 },
-  infoLabel: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.55 },
-  infoValue: { color: colors.salt, fontSize: 14, lineHeight: 21, flexWrap: 'wrap' },
-  traceEntry: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 12,
-    backgroundColor: colors.harbor,
-    padding: 14,
-    gap: 10,
-  },
-  recordHeading: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
-  recordHeadingCopy: { flex: 1, minWidth: 190, gap: 3 },
-  recordTitle: { color: colors.salt, fontSize: 15, lineHeight: 20, fontWeight: '800' },
-  dossierTwinGrid: { gap: 16 },
-  dossierTwinGridTablet: { flexDirection: 'row', alignItems: 'flex-start' },
-  dossierTwinItem: { flex: 1, minWidth: 0 },
-  reportActionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  reportActionButton: { flexGrow: 1, flexBasis: 180, minWidth: 160 },
-  unanchoredPanel: {
-    borderWidth: 1,
-    borderColor: colors.trafficYellow,
-    borderRadius: 12,
-    backgroundColor: colors.harbor,
-    padding: 12,
-    gap: 9,
-  },
-  inlineWarning: {
-    borderWidth: 1,
-    borderColor: colors.trafficYellow,
-    borderRadius: 10,
-    backgroundColor: colors.harbor,
-    padding: 12,
-  },
-  analysisEntry: {
-    borderLeftWidth: 2,
-    borderLeftColor: colors.kelpDeep,
-    paddingLeft: 11,
-    gap: 9,
-  },
-  analysisTitle: { color: colors.coral, fontSize: 11, lineHeight: 16, fontWeight: '800', letterSpacing: 0.5 },
-  warningText: { color: colors.coral, fontSize: 14, lineHeight: 20 },
-  monoText: { fontFamily: Platform.select({ ios: 'Courier', android: 'monospace', default: 'monospace' }), fontSize: 12 },
-  qrFrame: { alignSelf: 'center', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.lineStrong, borderRadius: 14, backgroundColor: colors.harbor, padding: 12 },
-  qrImage: { width: 176, height: 176, backgroundColor: '#FFFFFF' },
-  qrCaption: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.45 },
-  emptyText: { color: colors.kelp, fontSize: 14, lineHeight: 21 },
-  toastLayer: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    zIndex: 1000,
-    alignItems: 'center',
-  },
-  toast: {
-    width: '100%',
-    maxWidth: 560,
-    minHeight: 62,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 16,
-    backgroundColor: colors.petrolRaised,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    boxShadow: '0 10px 30px rgba(7, 20, 16, 0.22)',
-  },
-  toastIcon: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
-    backgroundColor: colors.harbor,
-  },
-  toastText: { flex: 1, color: colors.salt, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  toastDismiss: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-  },
-  footer: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 14, gap: 3 },
-  footerMark: { color: colors.kelp, fontSize: 11, lineHeight: 15, fontWeight: '800', letterSpacing: 0.5 },
-  footerText: { color: colors.saltMuted, fontSize: 14, lineHeight: 20 },
-  });
 }
