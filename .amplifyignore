@@ -1,0 +1,33 @@
+# Amplify Gen 3 uploads the workspace root for the dashboard app.
+# Keep workspace package.json files and the lockfile; exclude everything the
+# dashboard build does not need.
+node_modules/
+.git/
+.turbo/
+.expo/
+.agents/
+.codex-tmp/
+entregables/
+marketing/
+docs/
+ml/
+load-tests/
+scripts/
+apps/mobile/android/
+apps/mobile/.expo/
+apps/mobile/.expo-shared/
+apps/mobile/.codex-tmp/
+apps/mobile/node_modules/
+apps/mobile/web-build/
+apps/dashboard/.next/
+apps/dashboard/.amplify/
+backend/apps/api/dist/
+backend/apps/worker/dist/
+**/*.docx
+INNOVA26_*.txt
+*.log
+.uploads/
+uploads/
+.env
+.env.*
+!.env.example

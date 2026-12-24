@@ -1,0 +1,13 @@
+{
+  "name": "pristino-dashboard",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "output_directory": ".amplify",
+    "root_directory": "apps/dashboard"
+  }
+}
