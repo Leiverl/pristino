@@ -63,7 +63,7 @@ const voiceEnabledPreferenceKey = 'pristino_assistant_voice_enabled_v1';
 const suggestionPrompts = [
   '¿Qué falta?',
   '¿Cómo está el semáforo?',
-  'Revisa laboratorio',
+  '¿Qué dice el laboratorio?',
   'Abre inspección',
 ];
 const femaleVoiceHints = [
@@ -283,7 +283,7 @@ export function PristinoAssistant({
           if (speechId !== speechSequenceRef.current) return;
           setIsSpeaking(false);
           if (visibleRef.current) {
-            setSpeechNotice('No fue posible reproducir la voz. El mensaje permanece disponible en pantalla.');
+            setSpeechNotice('No se pudo reproducir la voz. El mensaje queda en pantalla.');
           }
         },
       });
@@ -333,7 +333,7 @@ export function PristinoAssistant({
     try {
       if (!speechRecognitionAvailable) {
         setIsStartingListening(false);
-        setSpeechNotice('El dictado está disponible en el APK de Pristino. Puedes seguir usando el chat escrito y las respuestas habladas.');
+        setSpeechNotice('El dictado solo funciona en la app instalada de Pristino. Mientras tanto, escribe tu consulta; las respuestas habladas siguen activas.');
         return;
       }
       if (
@@ -341,19 +341,19 @@ export function PristinoAssistant({
         ExpoSpeechRecognitionModule.getSpeechRecognitionServices().length === 0
       ) {
         setIsStartingListening(false);
-        setSpeechNotice('Este teléfono no tiene un servicio de reconocimiento de voz activo. Puedes seguir usando el chat escrito.');
+        setSpeechNotice('Este teléfono no tiene reconocimiento de voz instalado. Puedes escribir tu consulta.');
         return;
       }
       if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
         setIsStartingListening(false);
-        setSpeechNotice('El reconocimiento de voz no está disponible en este dispositivo. Puedes seguir usando el chat escrito.');
+        setSpeechNotice('No hay reconocimiento de voz disponible en este teléfono. Escribe tu consulta.');
         return;
       }
 
       const permissions = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permissions.granted) {
         setIsStartingListening(false);
-        setSpeechNotice('Activa el permiso de micrófono para dictar. El chat escrito sigue disponible.');
+        setSpeechNotice('Dale permiso al micrófono si quieres dictar. También puedes escribir.');
         return;
       }
 
@@ -377,7 +377,7 @@ export function PristinoAssistant({
     } catch {
       setIsStartingListening(false);
       setIsListening(false);
-      setSpeechNotice('No fue posible iniciar el micrófono. Puedes continuar escribiendo tu consulta.');
+      setSpeechNotice('No se pudo abrir el micrófono. Escribe tu consulta.');
     }
   }
 
@@ -503,7 +503,7 @@ export function PristinoAssistant({
           <Text style={[assistantStyles.contextText, { color: colors.saltMuted }]} numberOfLines={1}>
             {context.selectedLot
               ? `Lote activo: ${context.selectedLot.batchCode}`
-              : 'Selecciona un lote para operar'}
+              : 'Elige un lote para empezar'}
           </Text>
         </View>
 
@@ -624,7 +624,7 @@ export function PristinoAssistant({
             <View style={assistantStyles.listeningRow}>
               <ActivityIndicator size="small" color={colors.coral} />
               <Text style={[assistantStyles.listeningText, { color: colors.coral }]}>
-                Pensando...
+                Un momento…
               </Text>
             </View>
           ) : null}
@@ -729,7 +729,7 @@ export function PristinoAssistant({
               ]}
               value={input}
               onChangeText={setInput}
-              placeholder={isListening ? 'Estoy escuchando...' : isProcessing ? 'Pensando...' : 'Pregunta o da una instrucción'}
+              placeholder={isListening ? 'Te escucho…' : isProcessing ? 'Un momento…' : 'Escribe o dicta tu consulta'}
               placeholderTextColor={colors.kelpDeep}
               multiline
               maxLength={500}
@@ -763,7 +763,7 @@ export function PristinoAssistant({
           </View>
           {!keyboardVisible ? (
             <Text style={[assistantStyles.safetyText, { color: colors.kelp }]}>
-              Los borradores siempre requieren tu revisión y confirmación.
+              Revisa y confirma cada borrador antes de guardarlo.
             </Text>
           ) : null}
         </View>
@@ -872,21 +872,21 @@ function voiceLocalePriority(voice: Speech.Voice) {
 
 function recognitionErrorMessage(error: string) {
   if (error === 'not-allowed' || error === 'service-not-allowed') {
-    return 'El permiso de micrófono o reconocimiento está desactivado. Puedes habilitarlo en Ajustes o usar el chat escrito.';
+    return 'El micrófono o el reconocimiento están bloqueados. Actívalos en Ajustes o escribe tu consulta.';
   }
   if (error === 'no-speech' || error === 'speech-timeout') {
     return 'No alcancé a escuchar una instrucción. Toca el micrófono e inténtalo de nuevo.';
   }
   if (error === 'network') {
-    return 'El reconocimiento de este teléfono necesita conexión. El chat escrito sigue disponible.';
+    return 'El reconocimiento de voz necesita internet. Mientras tanto, escribe tu consulta.';
   }
   if (error === 'busy') {
     return 'El micrófono está ocupado. Espera un momento e inténtalo de nuevo.';
   }
   if (error === 'language-not-supported') {
-    return 'El reconocimiento en español no está instalado en este teléfono. Usa el teclado o instala el idioma.';
+    return 'Falta el paquete de reconocimiento en español. Instálalo desde Ajustes o usa el teclado.';
   }
-  return 'El reconocimiento de voz no está disponible ahora. Puedes continuar escribiendo.';
+  return 'El reconocimiento de voz no está disponible. Escribe tu consulta.';
 }
 
 const assistantStyles = StyleSheet.create(

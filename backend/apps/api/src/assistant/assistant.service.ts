@@ -30,7 +30,7 @@ export class AssistantService {
     }
 
     return {
-      text: 'El asistente por IA no está configurado. El Copiloto Pristino sigue disponible con su modo básico.',
+      text: 'El asistente de IA no está disponible ahora. El Copiloto básico sigue funcionando.',
       actions: [],
     };
   }

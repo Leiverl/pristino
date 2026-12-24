@@ -300,7 +300,7 @@ export function DashboardShell() {
       return;
     }
 
-    setError('Ocurrió un error inesperado.');
+    setError('Algo falló.');
   }, []);
 
   const resetSessionState = useCallback((message: string, expired = false) => {
@@ -327,7 +327,7 @@ export function DashboardShell() {
 
   useEffect(() => {
     const handleSessionExpired = () => {
-      resetSessionState('Tu sesión expiró. Inicia sesión nuevamente.', true);
+      resetSessionState('Tu sesión venció. Inicia sesión otra vez.', true);
     };
 
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
@@ -445,7 +445,7 @@ export function DashboardShell() {
           response.refreshToken,
         );
         setToken(response.accessToken);
-        setSuccess('Sesión iniciada correctamente.');
+        setSuccess('Ya iniciaste sesión.');
         setLoginForm({ email: '', password: '' });
       } catch (authError) {
         handleError(authError);
@@ -561,7 +561,7 @@ export function DashboardShell() {
           rationale,
           attestation: 'I_CONFIRM_AUTHORITATIVE_REGULATORY_REVIEW',
         });
-        setSuccess(`Regla ${market} aprobada con expediente auditable.`);
+        setSuccess(`Regla ${market} aprobada y registrada para auditoría.`);
         await loadDashboard(token);
       } catch (requestError) {
         handleError(requestError);
@@ -600,7 +600,7 @@ export function DashboardShell() {
         'POST',
         input,
       );
-      setSuccess('Resultado ficticio generado. Quedo marcado como sandbox no certificable.');
+      setSuccess('Resultado ficticio generado. Quedó marcado como sandbox y no sirve como certificado.');
       await loadDashboard(token);
       if (selectedLotIdRef.current) {
         await loadLotDetail(selectedLotIdRef.current, token);
@@ -692,7 +692,7 @@ export function DashboardShell() {
       );
       const reportUrl = safeExternalUrl(report.reportUrl);
       if (!reportUrl) {
-        throw new Error('El reporte no tiene un PDF disponible.');
+        throw new Error('Este reporte no tiene PDF.');
       }
 
       setReportLinks((current) => ({
@@ -708,7 +708,7 @@ export function DashboardShell() {
       if (popup) {
         popup.location.replace(reportUrl);
       } else if (selectedLotIdRef.current === reportLotId) {
-        setLotDetailSuccess('PDF preparado. Use el enlace disponible en el reporte.');
+        setLotDetailSuccess('PDF listo. Use el enlace que aparece en el reporte.');
       }
     } catch (reportError) {
       popup?.close();
@@ -735,7 +735,7 @@ export function DashboardShell() {
           <Brand linked={false} />
           <h1>Dashboard no configurado</h1>
           <StatusMessage
-            error="No se pudo establecer la conexión del dashboard. Contacte al administrador del sitio."
+            error="No se pudo conectar el panel. Avise al administrador del sitio."
             success={null}
           />
         </section>
@@ -805,7 +805,7 @@ export function DashboardShell() {
               onSelect={(account) => {
                 setLoginForm({ email: account.email, password: account.password });
                 setLoginFormVersion((current) => current + 1);
-                setSuccess(`Acceso ${account.role.toLowerCase()} cargado. Presione «Ingresar».`);
+                setSuccess(`Listo: acceso de ${account.role.toLowerCase()} cargado. Presione «Ingresar».`);
               }}
             />
 
@@ -923,8 +923,8 @@ export function DashboardShell() {
                 <div>
                   <h1>Control de embarque, {me.name.split(' ')[0]}.</h1>
                   <p className="overview__intro">
-                    Una lectura consolidada de lotes, inspecciones y reglas de mercado para
-                    {me.company?.name ? ` ${me.company.name}` : ' la operación autorizada'}.
+                    Resumen de lotes, inspecciones y reglas de mercado
+                    {me.company?.name ? ` de ${me.company.name}` : ''}.
                   </p>
                   <TraceRail
                     items={[
@@ -937,7 +937,7 @@ export function DashboardShell() {
                   />
                 </div>
                 <aside className="overview__stamp" aria-label="Ámbito de la sesión">
-                  <span className="manifest-code">Ámbito de custodia</span>
+                  <span className="manifest-code">Empresa a cargo</span>
                   <strong>{me.company?.name ?? 'Acceso multiempresa'}</strong>
                   <p>
                     {formatRole(me.role)} · {me.isActive ? 'Usuario activo' : 'Usuario inactivo'}
@@ -948,21 +948,21 @@ export function DashboardShell() {
               <section className="stat-grid" aria-label="Resumen de registros">
                 <StatCard label="Empresas visibles" value={companies.length} />
                 <StatCard label="Usuarios visibles" value={users.length} />
-                <StatCard label="Lotes en custodia" value={lots.length} />
+                <StatCard label="Lotes registrados" value={lots.length} />
                 <StatCard label="Evidencias firmadas" value={signedInspections} />
               </section>
             </div>
           ) : null}
           {activeTab === 'lotes' ? (
             <div className="tab-panel" id="panel-lotes" role="tabpanel" aria-label="Lotes">
-              <PanelCard title="Lotes en custodia" description="Registro de carga, origen operativo y estado actual.">
+              <PanelCard title="Lotes registrados" description="Peso, origen, destino y estado de cada lote.">
                 {lots.length === 0 ? (
                   <EmptyState
                     title="No hay lotes visibles"
                     description={
                       me.role === 'IMPORTER'
                         ? 'Su empresa todavía no tiene lotes asignados.'
-                        : 'Cree el primer lote para iniciar su cadena de evidencia.'
+                        : 'Cree un lote para empezar a registrar inspecciones.'
                     }
                   />
                 ) : (
@@ -983,7 +983,7 @@ export function DashboardShell() {
                       />
                       <p className="record__meta" aria-live="polite">
                         {selectedLotId
-                          ? 'El detalle seleccionado aparece después de la lista.'
+                          ? 'El detalle aparece debajo de la tabla.'
                           : 'Seleccione un lote para consultar su trazabilidad completa.'}
                       </p>
                     </div>
@@ -1106,11 +1106,11 @@ export function DashboardShell() {
 
           {activeTab === 'evidencia' ? (
             <div className="tab-panel" id="panel-evidencia" role="tabpanel" aria-label="Evidencia">
-              <PanelCard title="Evidencia de laboratorio" description="Proveniencia analítica por inspección; solo una firma webhook se considera verificada.">
+              <PanelCard title="Evidencia de laboratorio" description="De dónde viene cada resultado de laboratorio. Solo una firma webhook cuenta como verificada.">
                 {inspections.length === 0 ? (
                   <EmptyState
                     title="Sin inspecciones registradas"
-                    description="La evidencia aparecerá aquí cuando una inspección quede asociada a un lote."
+                    description="Aquí verá la evidencia cuando una inspección esté asociada a un lote."
                   />
                 ) : (
                   <div className="inspection-list">
@@ -1190,11 +1190,11 @@ export function DashboardShell() {
                 )}
               </PanelCard>
 
-              <PanelCard title="Lectura operativa" description="Criterios de interpretación para la mesa de control.">
+              <PanelCard title="Lectura operativa" description="Cómo leer los resultados en la mesa de control.">
                 <ul className="operational-note">
                   <li>El cribado y la entrada manual no sustituyen evidencia analítica firmada.</li>
-                  <li>Los resultados pendientes permanecen sin estado de confianza hasta recibir procedencia verificable.</li>
-                  <li>Las reglas sin fuente o vigencia verificadas no deben interpretarse como autorización de embarque.</li>
+                  <li>Un resultado pendiente no cuenta como verificado hasta tener una fuente firmada.</li>
+                  <li>Una regla sin fuente o vigencia comprobada no autoriza un embarque.</li>
                 </ul>
               </PanelCard>
             </div>
@@ -1202,11 +1202,11 @@ export function DashboardShell() {
 
           {activeTab === 'mercados' ? (
             <div className="tab-panel" id="panel-mercados" role="tabpanel" aria-label="Mercados">
-              <PanelCard title="Reglas de mercado" description={me.role === 'ADMIN' ? 'Edición regulatoria controlada.' : 'Consulta en modo de solo lectura.'}>
+              <PanelCard title="Reglas de mercado" description={me.role === 'ADMIN' ? 'Edición de reglas regulatorias.' : 'Consulta en modo de solo lectura.'}>
                 {marketRules.length === 0 ? (
                   <EmptyState
                     title="Sin reglas disponibles"
-                    description="No se encontraron reglas de mercado en el ámbito actual."
+                    description="No hay reglas de mercado para esta sesión."
                   />
                 ) : (
                   <div className="rule-list">
@@ -1229,7 +1229,7 @@ export function DashboardShell() {
 
           {activeTab === 'administracion' ? (
             <div className="tab-panel" id="panel-administracion" role="tabpanel" aria-label="Administración">
-              <PanelCard title="Empresas" description="Entidades visibles dentro del ámbito de esta sesión.">
+              <PanelCard title="Empresas" description="Empresas que puede ver esta sesión.">
                 {companies.length === 0 ? (
                   <EmptyState title="Sin empresas visibles" description="No hay empresas disponibles para esta sesión." />
                 ) : (
@@ -1259,7 +1259,7 @@ export function DashboardShell() {
                 ) : null}
               </PanelCard>
 
-              <PanelCard title="Usuarios" description="Identidades y permisos operativos visibles.">
+              <PanelCard title="Usuarios" description="Usuarios y permisos que puede ver esta sesión.">
                 {users.length === 0 ? (
                   <EmptyState title="Sin usuarios visibles" description="No hay usuarios disponibles para esta sesión." />
                 ) : (
@@ -1329,10 +1329,10 @@ function LotTraceDetail({
 }) {
   if (!selectedLotId) {
     return (
-      <PanelCard title="Detalle operativo del lote" description="Trazabilidad histórica y documentos del lote seleccionado.">
+      <PanelCard title="Detalle operativo del lote" description="Historial y documentos del lote seleccionado.">
         <EmptyState
           title="Seleccione un lote"
-          description="Use el selector o el código de la lista para abrir su detalle sin abandonar el dashboard."
+          description="Elija un lote en el selector o toque su código en la tabla."
         />
       </PanelCard>
     );
@@ -1340,7 +1340,7 @@ function LotTraceDetail({
 
   if (isLoading) {
     return (
-      <PanelCard title="Detalle operativo del lote" description="Trazabilidad histórica y documentos del lote seleccionado.">
+      <PanelCard title="Detalle operativo del lote" description="Historial y documentos del lote seleccionado.">
         <div className="detail-loading" role="status" aria-live="polite" aria-busy="true">
           <span className="detail-loading__line" aria-hidden="true" />
           Recuperando trazabilidad del lote…
@@ -1363,7 +1363,7 @@ function LotTraceDetail({
   return (
     <PanelCard
       title={`${trace.batchCode} / ${trace.company.name}`}
-      description="Snapshot operativo en vivo; los reportes listados mantienen su propia evidencia inmutable."
+      description="Así está el lote ahora. Cada reporte de abajo guarda su propia evidencia y no cambia."
     >
       <div className="trace-detail" aria-live="polite">
         <StatusMessage error={error} success={success} />
@@ -1538,7 +1538,7 @@ function LotTraceDetail({
                         </span>
                       </div>
                       <dl className="report-integrity">
-                        <div><dt>Snapshot SHA-256</dt><dd>{report.hash}</dd></div>
+                        <div><dt>SHA-256 del reporte</dt><dd>{report.hash}</dd></div>
                         <div><dt>PDF SHA-256</dt><dd>{report.pdfHash ?? 'No disponible'}</dd></div>
                       </dl>
                       <div className="report-actions">
@@ -1615,7 +1615,7 @@ function DemoAccountSelector({
         ))}
       </div>
       <p className="demo-access__note">
-        Datos ficticios preparados exclusivamente para la presentación de Pristino.
+        Estos son datos de prueba para mostrar Pristino.
       </p>
     </section>
   );
@@ -1758,7 +1758,7 @@ function LabSimulationForm({
         </label>
       </div>
       <p className="record__meta">
-        Revise los valores antes de emitir. El expediente quedara inmutable y marcado como sandbox.
+        Revise los valores antes de emitir. El expediente quedará inmutable y marcado como sandbox.
       </p>
       <button className="button button--ghost" type="submit" disabled={disabled || !isValid}>
         {isSubmitting ? 'Generando resultado ficticio...' : 'Emitir resultado ficticio'}
@@ -1891,7 +1891,7 @@ function MarketRuleCard({
   const [wssvRequired, setWssvRequired] = useState(rule.wssvRequired);
   const [isActive, setIsActive] = useState(rule.isActive);
   const [approvalRationale, setApprovalRationale] = useState(
-    'Fuente oficial y alcance operativo revisados por administracion.',
+    'El administrador revisó la fuente oficial y el alcance operativo.',
   );
 
   return (
@@ -1983,15 +1983,15 @@ function StatusMessage({ error, success }: { error: string | null; success: stri
 function normalizeApiErrorMessage(message: string, status?: number) {
   const normalized = message.trim().toLowerCase().replace(/[.!]+$/, '');
   const translations: Record<string, string> = {
-    'invalid credentials': 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.',
-    unauthorized: 'No fue posible validar tu sesión. Inicia sesión nuevamente.',
+    'invalid credentials': 'Correo o contraseña incorrectos. Revísalos e intenta de nuevo.',
+    unauthorized: 'Tu sesión no es válida. Inicia sesión otra vez.',
     'forbidden resource': 'Tu cuenta no tiene permiso para realizar esta acción.',
-    'internal server error': 'El servicio tuvo un problema temporal. Intenta nuevamente en unos momentos.',
+    'internal server error': 'El servicio falló por un momento. Intenta de nuevo en un rato.',
   };
 
   if (translations[normalized]) return translations[normalized];
   if (!message.trim() && status === 401) {
-    return 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.';
+    return 'Correo o contraseña incorrectos. Revísalos e intenta de nuevo.';
   }
 
   return message.trim() || 'La solicitud no pudo completarse.';
@@ -2004,7 +2004,7 @@ async function apiRequest<T>(
   body?: unknown,
 ): Promise<T> {
   if (!apiBaseUrl) {
-    throw new Error('El dashboard no está configurado para conectarse al API.');
+    throw new Error('El panel no está configurado para conectarse con la API.');
   }
 
   const effectiveToken =
@@ -2036,7 +2036,7 @@ async function apiRequest<T>(
         body: body ? JSON.stringify(body) : undefined,
       });
     } else {
-      throw new Error('Tu sesión expiró. Inicia sesión nuevamente.');
+      throw new Error('Tu sesión venció. Inicia sesión otra vez.');
     }
   }
 
@@ -2240,7 +2240,7 @@ function safeExternalUrl(value: string | null | undefined) {
 }
 
 function errorMessage(value: unknown) {
-  return value instanceof Error ? value.message : 'Ocurrió un error inesperado.';
+  return value instanceof Error ? value.message : 'Algo falló.';
 }
 
 function formatDate(value: string | null) {

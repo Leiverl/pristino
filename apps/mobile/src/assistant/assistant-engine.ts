@@ -28,10 +28,10 @@ const statusLabels: Record<string, string> = {
 export function createAssistantGreeting(context: AssistantContext) {
   const firstName = context.userName.trim().split(/\s+/)[0] || 'equipo';
   if (!context.selectedLot) {
-    return `Hola, ${firstName}. Soy el Copiloto Pristino. Puedo consultar la operación, navegar por la app y preparar formularios. Primero seleccionemos un lote.`;
+    return `Hola, ${firstName}. Elige un lote y te ayudo con la inspección, la sanidad o el reporte.`;
   }
 
-  return `Hola, ${firstName}. Estoy listo para ayudarte con el lote ${context.selectedLot.batchCode}. Pregúntame por su semáforo, laboratorio, reportes o siguiente paso.`;
+  return `Hola, ${firstName}. Estamos en el lote ${context.selectedLot.batchCode}. Pregúntame por el semáforo, el laboratorio, los reportes o qué falta.`;
 }
 
 export async function runAssistantCommand(
@@ -40,7 +40,7 @@ export async function runAssistantCommand(
 ): Promise<AssistantReply> {
   const input = rawInput.trim();
   if (!input) {
-    return { text: 'Escribe o dicta una consulta para continuar.', actions: [] };
+    return { text: 'Escríbeme o dicta lo que necesitas.', actions: [] };
   }
 
   const aiReply = await callAssistantApi(input, context);
@@ -97,7 +97,7 @@ function ruleBasedRun(
 
   if (isHelpRequest(normalized)) {
     return {
-      text: 'Puedo resumir el lote, revisar semáforos, laboratorio, sanidad, reportes y sincronización. También puedes decir: "abre inspección", "prepara inspección con WSSV negativo y metabisulfito 42" o "prepara sanidad con temperatura 36,5, sin síntomas, sin heridas y apto".',
+      text: 'Puedo contar cómo va el lote, revisar semáforos, laboratorio, sanidad, reportes y la cola de envío. Prueba con «abre inspección», «prepara inspección con WSSV negativo y metabisulfito 42» o «prepara sanidad con temperatura 36,5, sin síntomas, sin heridas y apto».',
       actions,
     };
   }
@@ -106,13 +106,13 @@ function ruleBasedRun(
   if (wantsPreparation(normalized, 'inspeccion')) {
     if (!context.canWrite) {
       return {
-        text: 'Tu perfil es de consulta. Puedo mostrarte la inspección, pero no preparar cambios.',
+        text: 'Tu perfil solo permite consultar. Te puedo mostrar la inspección, pero no llenar campos.',
         actions: appendNavigation(actions, 'inspection'),
       };
     }
     if (!mentionedLot && !context.selectedLot) {
       return {
-        text: 'Necesito que indiques o selecciones un lote antes de preparar la inspección.',
+        text: 'Primero elige un lote y te preparo la inspección.',
         actions,
       };
     }
@@ -121,7 +121,7 @@ function ruleBasedRun(
     if (!inspectionDraft) {
       actions.push({ type: 'navigate', mode: 'inspection' });
       return {
-        text: `Abrí la inspección de ${targetLot!.batchCode}. Captura la fotografía y declara la evaluación WSSV y la medición de metabisulfito antes de revisar el registro.`,
+        text: `Abre la inspección de ${targetLot!.batchCode}. Toma la foto y anota la evaluación WSSV y el metabisulfito antes de revisar el registro.`,
         actions,
       };
     }
@@ -132,10 +132,10 @@ function ruleBasedRun(
       context.hasCapturedPhoto &&
       (!mentionedLot || mentionedLot.id === context.selectedLot?.id);
     const photoInstruction = photoBelongsToActiveLot
-      ? 'Abrí los hallazgos para que los revises.'
-      : 'Abrí la inspección; captura o confirma la fotografía antes de enviar.';
+      ? 'Ya te dejé abiertos los hallazgos para que los revises.'
+      : 'Abre la inspección y toma la foto antes de enviar.';
     return {
-      text: `Preparé el borrador de inspección con ${describeInspectionDraft(inspectionDraft)}. ${photoInstruction} Nada se enviará hasta que tú lo confirmes.`,
+      text: `Llené el borrador de inspección con ${describeInspectionDraft(inspectionDraft)}. ${photoInstruction} Revísalo y envíalo tú; yo no guardo nada por mi cuenta.`,
       actions,
     };
   }
@@ -149,13 +149,13 @@ function ruleBasedRun(
   if (wantsPreparation(normalized, 'sanidad')) {
     if (!context.canWrite) {
       return {
-        text: 'Tu perfil es de consulta. Puedo mostrarte sanidad, pero no preparar cambios.',
+        text: 'Tu perfil solo permite consultar. Te puedo mostrar sanidad, pero no llenar campos.',
         actions: appendNavigation(actions, 'health'),
       };
     }
     if (!mentionedLot && !context.selectedLot) {
       return {
-        text: 'Necesito que indiques o selecciones un lote antes de preparar el registro sanitario.',
+        text: 'Primero elige un lote y te preparo el control sanitario.',
         actions,
       };
     }
@@ -164,7 +164,7 @@ function ruleBasedRun(
     if (!healthDraft) {
       actions.push({ type: 'navigate', mode: 'health' });
       return {
-        text: `Abrí Sanidad para ${targetLot!.batchCode}. Selecciona el operario y completa temperatura, síntomas, heridas y aptitud antes de registrar.`,
+        text: `Abre Sanidad para ${targetLot!.batchCode}. Elige el operario y completa temperatura, síntomas, heridas y aptitud antes de guardar.`,
         actions,
       };
     }
@@ -172,14 +172,14 @@ function ruleBasedRun(
     actions.push({ type: 'prepare-health', lotId: targetLot!.id, draft: healthDraft });
     actions.push({ type: 'navigate', mode: 'health' });
     return {
-      text: `Preparé el registro sanitario con ${describeHealthDraft(healthDraft)}. Revísalo y usa el botón de registro cuando estés conforme; el asistente no lo enviará automáticamente.`,
+      text: `Llené el control sanitario con ${describeHealthDraft(healthDraft)}. Revísalo y presiona Guardar cuando esté bien. Yo no lo envío por ti.`,
       actions,
     };
   }
 
   if (mentionedLot && isSelectionRequest(normalized)) {
     return {
-      text: `Seleccioné el lote ${mentionedLot.batchCode}. Ya puedes pedirme su resumen o abrir una sección.`,
+      text: `Cambié al lote ${mentionedLot.batchCode}. Pídeme su resumen o dime qué sección quieres abrir.`,
       actions,
     };
   }
@@ -188,7 +188,7 @@ function ruleBasedRun(
   if (requestedMode && isNavigationRequest(normalized)) {
     actions.push({ type: 'navigate', mode: requestedMode });
     return {
-      text: `Abrí ${modeLabel(requestedMode)}${mentionedLot ? ` para el lote ${mentionedLot.batchCode}` : ''}.`,
+      text: `Listo, abrí ${modeLabel(requestedMode)}${mentionedLot ? ` para el lote ${mentionedLot.batchCode}` : ''}.`,
       actions,
     };
   }
@@ -202,7 +202,7 @@ function ruleBasedRun(
 
   if (mentionedLot && mentionedLot.id !== context.selectedLot?.id) {
     return {
-      text: `Seleccioné el lote ${mentionedLot.batchCode}. Estoy actualizando su expediente para responder con los datos correctos.`,
+      text: `Cambié al lote ${mentionedLot.batchCode}. Ya estoy cargando su expediente para responderte con los datos correctos.`,
       actions,
       retryAfterTrace: {
         lotId: mentionedLot.id,
@@ -216,7 +216,7 @@ function ruleBasedRun(
 
   if (!activeLot) {
     return {
-      text: `Hay ${context.lots.length} lotes disponibles. Di "selecciona lote" seguido del código para comenzar.`,
+      text: `Tienes ${context.lots.length} lotes disponibles. Escribe el código después de «selecciona lote» para empezar.`,
       actions,
     };
   }
@@ -226,7 +226,7 @@ function ruleBasedRun(
     (context.traceLoading || (!trace && !context.traceError))
   ) {
     return {
-      text: `Estoy actualizando el expediente de ${activeLot.batchCode}. Enseguida te doy el resultado.`,
+      text: `Ya estoy cargando el expediente de ${activeLot.batchCode}. En un momento te digo.`,
       actions,
       retryAfterTrace: {
         lotId: activeLot.id,
@@ -237,7 +237,7 @@ function ruleBasedRun(
 
   if (needsTrace(normalized) && context.traceError) {
     return {
-      text: `No pude actualizar el expediente de ${activeLot.batchCode}: ${context.traceError}. Revisa la conexión e inténtalo nuevamente.`,
+      text: `No pude cargar el expediente de ${activeLot.batchCode}: ${context.traceError}. Revisa la conexión e intenta de nuevo.`,
       actions,
     };
   }
@@ -277,8 +277,8 @@ function ruleBasedRun(
   if (containsAny(normalized, ['sincronizacion', 'sincronizar', 'cola', 'offline', 'sin conexion'])) {
     return {
       text: context.pendingCount === 0
-        ? 'La cola local está al día: no hay inspecciones pendientes de sincronización.'
-        : `Hay ${context.pendingCount} ${plural(context.pendingCount, 'inspección pendiente', 'inspecciones pendientes')} en la cola local. Abre Perfil y pulsa "Sincronizar pendientes" cuando tengas conexión.`,
+        ? 'No hay nada pendiente por enviar. Todo está sincronizado.'
+        : `Tienes ${context.pendingCount} ${plural(context.pendingCount, 'inspección esperando envío', 'inspecciones esperando envío')}. Cuando tengas señal, abre Perfil y toca «Sincronizar».`,
       actions,
     };
   }
@@ -291,7 +291,7 @@ function ruleBasedRun(
   }
 
   return {
-    text: `Puedo ayudarte con el lote ${activeLot.batchCode}. Prueba preguntando "¿cómo está el semáforo?", "¿qué dice el laboratorio?", "¿qué falta?" o pídeme abrir y preparar una sección.`,
+    text: `Estamos en el lote ${activeLot.batchCode}. Prueba con «¿cómo está el semáforo?», «¿qué dice el laboratorio?» o «¿qué falta?», o pídeme abrir una sección.`,
     actions,
   };
 }
@@ -304,43 +304,43 @@ function nextStepReply(
 ): AssistantReply {
   if (!context.canWrite) {
     return {
-      text: `El lote ${lot.batchCode} está disponible en modo consulta. Puedes revisar su expediente, semáforos y reportes.`,
+      text: `Tu perfil solo permite consultar. Puedes ver el expediente, los semáforos y los reportes de ${lot.batchCode}.`,
       actions,
     };
   }
   if (!trace || trace.inspections.length === 0) {
     return {
-      text: `El siguiente paso para ${lot.batchCode} es registrar la inspección y su fotografía. Di "abre inspección" cuando quieras continuar.`,
+      text: `Lo que falta en ${lot.batchCode} es registrar la inspección y la foto. Cuando quieras, di «abre inspección».`,
       actions,
     };
   }
   if (trace.workerHealthRecords.length === 0) {
     return {
-      text: 'La inspección ya existe. Falta registrar la condición sanitaria del operario para completar el expediente operativo. Puedes decir "abre sanidad".',
+      text: 'La inspección ya está. Falta registrar cómo está el operario; di «abre sanidad» cuando quieras.',
       actions,
     };
   }
   const latestInspection = getLatestInspection(trace.inspections);
   if (!latestInspection?.laboratoryEvidence) {
     return {
-      text: 'Inspección y sanidad están registradas. El siguiente paso demostrativo es agregar el resultado de laboratorio desde Expediente.',
+      text: 'Inspección y sanidad listas. Ahora falta agregar el resultado de laboratorio desde Expediente.',
       actions,
     };
   }
   if (trace.reports.length === 0) {
     return {
-      text: `La evidencia principal está completa. Falta generar el reporte verificable desde Expediente.`,
+      text: `La evidencia principal ya está. Falta generar el reporte desde Expediente.`,
       actions,
     };
   }
   if (context.pendingCount > 0) {
     return {
-      text: `El expediente del lote está completo, pero quedan ${context.pendingCount} registros en la cola local. Sincronízalos desde Perfil.`,
+      text: `El expediente del lote está completo, pero quedan ${context.pendingCount} registros esperando envío. Sincronízalos desde Perfil.`,
       actions,
     };
   }
   return {
-    text: `El flujo demostrativo de ${lot.batchCode} está completo: inspección, sanidad, laboratorio y reporte verificable. Puedes decir "abre expediente" para presentarlo.`,
+    text: `${lot.batchCode} ya tiene todo: inspección, sanidad, laboratorio y reporte. Puedes abrir Expediente para mostrarlo.`,
     actions,
   };
 }
@@ -352,14 +352,14 @@ function describeLot(lot: AssistantLot, trace: AssistantContext['trace']) {
   const route = [lot.originFarm, lot.destinationPort].filter(Boolean).join(' hacia ');
   const marketSummary = trace?.lotMarketStatuses.length
     ? ` Semáforos: ${trace.lotMarketStatuses.map((item) => `${item.market} ${statusLabels[item.trafficLight] ?? item.trafficLight.toLowerCase()}`).join(', ')}.`
-    : ' Todavía no hay semáforos calculados en la traza cargada.';
+    : ' Sin semáforos calculados todavía.';
 
-  return `El lote ${lot.batchCode} de ${lot.company.name} contiene ${formatNumber(lot.weightKg)} kg de ${lot.species}. Estado: ${lot.status}.${route ? ` Ruta: ${route}.` : ''} Registra ${inspections} inspecciones, ${healthRecords} controles sanitarios y ${reports} reportes.${marketSummary}`;
+  return `El lote ${lot.batchCode} es de ${lot.company.name}: ${formatNumber(lot.weightKg)} kg de ${lot.species}, estado ${lot.status}.${route ? ` Ruta: ${route}.` : ''} Tiene ${inspections} ${plural(inspections, 'inspección', 'inspecciones')}, ${healthRecords} ${plural(healthRecords, 'control sanitario', 'controles sanitarios')} y ${reports} ${plural(reports, 'reporte', 'reportes')}.${marketSummary}`;
 }
 
 function describeMarketStatuses(lot: AssistantLot, trace: AssistantContext['trace']) {
   if (!trace?.lotMarketStatuses.length) {
-    return `El lote ${lot.batchCode} todavía no tiene semáforos disponibles. Registra una inspección para calcularlos.`;
+    return `El lote ${lot.batchCode} aún no tiene semáforos. Registra una inspección para verlos.`;
   }
 
   return `Semáforos de ${lot.batchCode}: ${trace.lotMarketStatuses
@@ -373,7 +373,7 @@ function describeMarketStatuses(lot: AssistantLot, trace: AssistantContext['trac
 function describeLaboratory(lot: AssistantLot, trace: AssistantContext['trace']) {
   const inspection = trace ? getLatestInspection(trace.inspections) : null;
   if (!inspection) {
-    return `El lote ${lot.batchCode} todavía no tiene una inspección para consultar resultados.`;
+    return `El lote ${lot.batchCode} aún no tiene inspecciones.`;
   }
   const evidence = inspection.laboratoryEvidence;
   if (evidence) {
@@ -398,13 +398,13 @@ function describeLaboratory(lot: AssistantLot, trace: AssistantContext['trace'])
       : `metabisulfito ${formatNumber(inspection.metabisulfiteEstimated)} ppm`,
   ].filter(Boolean);
   return screening.length
-    ? `El lote ${lot.batchCode} tiene resultados de inspección: ${screening.join(' y ')}. El expediente aún no muestra evidencia de laboratorio.`
-    : `La inspección de ${lot.batchCode} no contiene resultados analíticos disponibles.`;
+    ? `Estos son los resultados de la inspección de ${lot.batchCode}: ${screening.join(' y ')}. Todavía no hay evidencia de laboratorio.`
+    : `La inspección de ${lot.batchCode} no tiene resultados analíticos.`;
 }
 
 function describeHealth(lot: AssistantLot, trace: AssistantContext['trace']) {
   if (!trace?.workerHealthRecords.length) {
-    return `El lote ${lot.batchCode} no tiene controles sanitarios registrados.`;
+    return `Todavía no hay controles sanitarios para ${lot.batchCode}.`;
   }
   const fit = trace.workerHealthRecords.filter((record) => record.isFitForWork).length;
   const observations = trace.workerHealthRecords.length - fit;
@@ -413,11 +413,11 @@ function describeHealth(lot: AssistantLot, trace: AssistantContext['trace']) {
 
 function describeReports(lot: AssistantLot, trace: AssistantContext['trace']) {
   if (!trace?.reports.length) {
-    return `El lote ${lot.batchCode} todavía no tiene un reporte verificable. Puedes generarlo desde Expediente cuando exista al menos una inspección.`;
+    return `${lot.batchCode} aún no tiene reporte. Puedes generarlo en Expediente cuando haya al menos una inspección.`;
   }
   const anchored = trace.reports.filter((report) => report.blockchainAnchor).length;
   const confirmed = trace.reports.filter((report) => report.blockchainAnchor?.confirmedAt).length;
-  return `El lote ${lot.batchCode} tiene ${trace.reports.length} ${plural(trace.reports.length, 'reporte', 'reportes')}; ${anchored} con anclaje de integridad y ${confirmed} confirmados. Ábrelos desde Expediente.`;
+  return `${lot.batchCode} tiene ${trace.reports.length} ${plural(trace.reports.length, 'reporte', 'reportes')}; ${anchored} con anclaje de integridad y ${confirmed} confirmados. Puedes verlos en Expediente.`;
 }
 
 function parseInspectionDraft(normalized: string): AssistantInspectionDraft | null {
@@ -713,7 +713,7 @@ function describeAvailableLots(lots: AssistantLot[], selectedLot: AssistantLot |
     lot.id === selectedLot?.id ? `${lot.batchCode}, activo` : lot.batchCode,
   );
   const remaining = lots.length - visibleLots.length;
-  return `Tienes ${lots.length} ${plural(lots.length, 'lote disponible', 'lotes disponibles')}: ${visibleLots.join(', ')}${remaining > 0 ? ` y ${remaining} más` : ''}. Di "selecciona lote" seguido del código para cambiar.`;
+  return `Tienes ${lots.length} ${plural(lots.length, 'lote disponible', 'lotes disponibles')}: ${visibleLots.join(', ')}${remaining > 0 ? ` y ${remaining} más` : ''}. Escribe «selecciona lote» y el código para cambiar.`;
 }
 
 function containsAny(value: string, candidates: string[]) {

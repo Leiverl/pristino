@@ -16,7 +16,7 @@ export function getInferenceAvailability(): InferenceAvailability {
     validated: manifest.wssv.validated,
     modelVersion: manifest.wssv.version,
     reason:
-      'El cribado visual se ejecuta localmente en el APK. En navegador puedes completar la evaluación manual.',
+      'El análisis visual funciona en la app instalada. Desde el navegador puedes hacer la evaluación manual.',
   };
 }
 

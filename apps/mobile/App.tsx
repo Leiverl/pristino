@@ -508,7 +508,7 @@ function PristinoApp() {
   const [assistantVisible, setAssistantVisible] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(() =>
     apiConfiguration.error
-      ? { id: 0, message: 'No fue posible conectar con el servicio. Contacta al administrador.', tone: 'error' }
+      ? { id: 0, message: 'No hay conexión con el servicio. Avisa al administrador.', tone: 'error' }
       : null,
   );
 
@@ -615,7 +615,7 @@ function PristinoApp() {
     authenticatedOrigin = sessionOrigin,
   ) {
     if (!apiConfiguration.apiOrigin) {
-      throw new Error('No fue posible conectar con el servicio. Contacta al administrador.');
+      throw new Error('No hay conexión con el servicio. Avisa al administrador.');
     }
     if (currentToken && authenticatedOrigin !== apiConfiguration.apiOrigin) {
       throw new Error('La sesión ya no es válida para este servicio. Inicia sesión nuevamente.');
@@ -755,7 +755,7 @@ function PristinoApp() {
       return;
     }
 
-    showToast('Ocurrió un error inesperado. Intenta nuevamente.', 'error');
+    showToast('Algo falló. Intenta de nuevo.', 'error');
   }
 
   function showToast(message: string, tone: ToastTone) {
@@ -798,7 +798,7 @@ function PristinoApp() {
     try {
       const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
-        showToast('Permiso de galería no concedido.', 'error');
+        showToast('No diste permiso para abrir la galería.', 'error');
         return;
       }
       const pickerResult = await ImagePicker.launchImageLibraryAsync({
@@ -860,7 +860,7 @@ function PristinoApp() {
 
   function handleAssistantAction(action: AssistantAction) {
     if (isPending) {
-      showToast('Espera a que termine la operación actual.', 'info');
+      showToast('Espera a que termine lo que está en curso.', 'info');
       return;
     }
 
@@ -873,12 +873,12 @@ function PristinoApp() {
       const photoBelongsToTargetLot =
         action.lotId === selectedLotId && Boolean(capturedPhotoUri);
       setInspectionStage(photoBelongsToTargetLot ? 'findings' : 'photo');
-      showToast('Borrador de inspección preparado para revisión.', 'success');
+      showToast('Te dejé el borrador de inspección listo para revisar.', 'success');
       return;
     }
     if (action.type === 'prepare-health') {
       setHealthRecordForm((current) => ({ ...current, ...action.draft }));
-      showToast('Borrador sanitario preparado para revisión.', 'success');
+      showToast('Te dejé el control sanitario listo para revisar.', 'success');
       return;
     }
 
@@ -927,7 +927,7 @@ function PristinoApp() {
       } finally {
         await clearStoredSession(storedSession?.apiOrigin);
         clearSessionState();
-        showToast('Sesión cerrada correctamente.', 'info');
+        showToast('Cerraste sesión.', 'info');
       }
     });
   }
@@ -938,7 +938,7 @@ function PristinoApp() {
     runAction(async () => {
       try {
         if (!apiConfiguration.apiOrigin) {
-          throw new Error('No fue posible conectar con el servicio. Contacta al administrador.');
+          throw new Error('No hay conexión con el servicio. Avisa al administrador.');
         }
         const response = await request<AuthResponse>(
           '/auth/login',
@@ -955,7 +955,7 @@ function PristinoApp() {
         setInspectionStage('lot');
         setLoginForm((current) => ({ ...current, password: '' }));
         await loadDashboard(response.accessToken, apiConfiguration.apiOrigin);
-        showToast(`Bienvenido, ${response.user.name.split(' ')[0]}. Sesión iniciada.`, 'success');
+        showToast(`Hola, ${response.user.name.split(' ')[0]}. Ya estás dentro.`, 'success');
       } catch (authError) {
         handleError(authError);
       }
@@ -1015,17 +1015,17 @@ function PristinoApp() {
               wssvProvenance: 'MODEL_UNVALIDATED',
               wssvModelVersion: analysis.modelVersion,
             }));
-            showToast('Fotografía confirmada y análisis visual completado.', 'success');
+            showToast('Foto confirmada. Ya tienes el análisis visual.', 'success');
           } else {
             showToast(
-              'La fotografía fue confirmada. Toma otra foto o completa la evaluación visual.',
+              'Foto confirmada, pero el análisis no dio un resultado claro. Toma otra foto o completa la evaluación manual.',
               'info',
             );
           }
         } catch (analysisError) {
           setWssvAnalysis({ status: 'error', message: getErrorMessage(analysisError) });
           showToast(
-            'La fotografía fue confirmada. Puedes continuar con la evaluación visual.',
+            'Foto confirmada. Puedes seguir con la evaluación manual.',
             'info',
           );
         }
@@ -1056,7 +1056,7 @@ function PristinoApp() {
             throw new Error('Debes iniciar sesión.');
           }
           if (me?.role === 'IMPORTER') {
-            throw new Error('El rol Importador tiene acceso de consulta, no de escritura.');
+            throw new Error('El perfil Importador solo permite consultar; no puede escribir.');
           }
           if (!selectedLotId) {
             throw new Error('Selecciona un lote.');
@@ -1122,8 +1122,8 @@ function PristinoApp() {
           setLastAnchor(null);
           showToast(
             inspectionPayload.source === 'MODEL_UNVALIDATED'
-              ? 'Inspección con análisis WSSV registrada. El semáforo fue actualizado.'
-              : 'Inspección manual registrada. El semáforo fue recalculado por el servidor.',
+              ? 'Inspección guardada con el análisis WSSV. El semáforo ya se actualizó.'
+              : 'Inspección manual guardada. El servidor recalculó el semáforo.',
             'success',
           );
           await loadDashboard(token);
@@ -1143,12 +1143,12 @@ function PristinoApp() {
             throw new Error('Debes iniciar sesión.');
           }
           if (me?.role === 'IMPORTER') {
-            throw new Error('El rol Importador no puede sincronizar registros de escritura.');
+            throw new Error('El perfil Importador no puede sincronizar registros.');
           }
 
           const network = await Network.getNetworkStateAsync();
           if (!network.isConnected || !network.isInternetReachable) {
-            throw new Error('Aún no hay conexión a internet. La cola local permanece intacta.');
+            throw new Error('Todavía no hay internet. Los pendientes siguen guardados en el teléfono.');
           }
 
           const scope = getQueueScope(me, sessionOrigin);
@@ -1227,7 +1227,7 @@ function PristinoApp() {
           throw new Error('Debes iniciar sesión.');
         }
         if (me?.role === 'IMPORTER') {
-          throw new Error('El rol Importador tiene acceso de consulta, no de escritura.');
+          throw new Error('El perfil Importador solo permite consultar; no puede escribir.');
         }
         if (!selectedLotId) {
           throw new Error('Selecciona un lote.');
@@ -1240,7 +1240,7 @@ function PristinoApp() {
           input,
         );
         showToast(
-          'Resultado ficticio emitido. Quedó identificado como sandbox no certificable.',
+          'Resultado ficticio emitido. Queda marcado como sandbox y no sirve como certificado.',
           'success',
         );
         await loadDashboard(token);
@@ -1262,13 +1262,13 @@ function PristinoApp() {
             throw new Error('Debes iniciar sesión.');
           }
           if (me?.role === 'IMPORTER') {
-            throw new Error('El rol Importador tiene acceso de consulta, no de escritura.');
+            throw new Error('El perfil Importador solo permite consultar; no puede escribir.');
           }
           if (!selectedLotId) {
             throw new Error('Selecciona un lote.');
           }
           if (!selectedLotHasInspection) {
-            throw new Error('El lote necesita al menos una inspección antes de emitir un reporte.');
+            throw new Error('Para generar el reporte, el lote necesita al menos una inspección.');
           }
 
           const report = await request<CreatedReportResponse>(
@@ -1286,7 +1286,7 @@ function PristinoApp() {
             publicReportUrl: report.publicReportUrl,
           });
           setLastAnchor(null);
-          showToast('Reporte creado. Registrando el anclaje de integridad.', 'info');
+          showToast('Reporte creado. Ahora se registra el anclaje de integridad.', 'info');
 
           try {
             const anchor = await request<AnchorResponse>(
@@ -1374,7 +1374,7 @@ function PristinoApp() {
       try {
         if (!token || !selectedLotId) throw new Error('Debes iniciar sesión y seleccionar un lote.');
         if (!canWrite) {
-          throw new Error('El rol Importador tiene acceso de consulta, no de escritura.');
+          throw new Error('El perfil Importador solo permite consultar; no puede escribir.');
         }
         const report = lotTrace?.reports.find((item) => item.id === reportId);
         if (!report) throw new Error('El reporte ya no está disponible en el expediente cargado.');
@@ -1406,7 +1406,7 @@ function PristinoApp() {
             throw new Error('Debes iniciar sesión.');
           }
           if (me?.role === 'IMPORTER') {
-            throw new Error('El rol Importador tiene acceso de consulta, no de escritura.');
+            throw new Error('El perfil Importador solo permite consultar; no puede escribir.');
           }
           if (!selectedLotId) {
             throw new Error('Selecciona un lote.');
@@ -1464,7 +1464,7 @@ function PristinoApp() {
           setHealthRecordForm(defaultHealthRecordForm);
           setLastReport(null);
           setLastAnchor(null);
-          showToast('Registro sanitario agregado. Ya puedes generar un reporte actualizado.', 'success');
+          showToast('Control sanitario guardado. Ya puedes generar un reporte actualizado.', 'success');
           await loadLotTrace(selectedLotId, token);
       } catch (recordError) {
         handleError(recordError);
@@ -1509,10 +1509,9 @@ function PristinoApp() {
               {!token || !me ? (
                 <View style={styles.authLayout}>
                   <View style={styles.authPrimary}>
-                    <Card code="ACCESO" title="Ingreso de personal autorizado">
+                    <Card code="ACCESO" title="Ingresa a tu cuenta">
                       <Text style={styles.bodyText}>
-                        Selecciona un acceso demo para la presentación o usa las credenciales
-                        asignadas por tu organización.
+                        Toca un perfil de prueba si estás en la demo. Si ya tienes cuenta, escribe tu correo y contraseña.
                       </Text>
                       <View style={styles.demoAccess}>
                         <View style={styles.demoAccessHeader}>
@@ -1537,7 +1536,7 @@ function PristinoApp() {
                                   password: account.password,
                                 });
                                 showToast(
-                                  `Acceso ${account.role.toLowerCase()} cargado.`,
+                                  `Listo, cargué el acceso de ${account.role.toLowerCase()}.`,
                                   'info',
                                 );
                               }}
@@ -1563,7 +1562,7 @@ function PristinoApp() {
                           ))}
                         </View>
                         <Text style={styles.demoAccessNote}>
-                          Información ficticia preparada exclusivamente para demostrar Pristino.
+                          Estos accesos son de prueba y solo sirven para mostrar Pristino.
                         </Text>
                       </View>
                       {!apiConfiguration.apiOrigin ? (
@@ -1606,10 +1605,10 @@ function PristinoApp() {
                         reduceMotion={reduceMotion}
                       />
                       <View style={styles.adminNotice}>
-                        <Text style={styles.adminNoticeTitle}>Altas controladas</Text>
+                        <Text style={styles.adminNoticeTitle}>Cuentas creadas por un administrador</Text>
                         <Text style={styles.helpText}>
-                          Las cuentas son creadas por un administrador autorizado. Esta aplicación no
-                          registra usuarios ni solicita secretos de arranque.
+                          Las cuentas las crea un administrador. Esta app no permite registrarse ni pide
+                          el secreto de arranque.
                         </Text>
                       </View>
                     </Card>
@@ -1638,7 +1637,7 @@ function PristinoApp() {
                         <ModeHeading
                           eyebrow="OPERACIÓN DE CAMPO"
                           title="Inspección de lote"
-                          description="Secuencia controlada: lote, evidencia fotográfica, hallazgos manuales y revisión."
+                          description="Elige el lote, toma la foto, anota lo que ves y revisa antes de enviar."
                         />
 
                       {!canWrite ? (
@@ -1657,16 +1656,16 @@ function PristinoApp() {
                       {!canWrite || inspectionStage === 'lot' ? (
                         <ActiveLotPicker
                           code="01 / LOTE"
-                          title="Selecciona el lote de trabajo"
+                          title="Elige el lote de trabajo"
                           lots={lots}
                           selectedLotId={selectedLotId}
                           onSelect={handleSelectLot}
                           isTablet={isTablet}
-                          emptyMessage="No hay lotes disponibles. Deben crearse desde el panel administrativo."
+                          emptyMessage="No hay lotes. Créalos primero en el panel de administración."
                         >
                           {canWrite && selectedLot ? (
                             <ActionButton
-                              label="Continuar a captura"
+                              label="Pasar a la foto"
                               onPress={() => setInspectionStage('photo')}
                               reduceMotion={reduceMotion}
                             />
@@ -1675,7 +1674,7 @@ function PristinoApp() {
                       ) : null}
 
                           {canWrite && inspectionStage === 'photo' ? (
-                        <Card code="02 / EVIDENCIA" title="Captura y confirma la fotografía">
+                        <Card code="02 / EVIDENCIA" title="Foto del lote">
                           <SelectedLotStrip lot={selectedLot} />
                           {!cameraPermission ? (
                             <ActivityIndicator color={colors.coral} accessibilityLabel="Consultando permiso de cámara" />
@@ -1714,7 +1713,7 @@ function PristinoApp() {
                               <WssvAnalysisPanel analysis={wssvAnalysis} />
                               <View style={styles.confirmationRow}>
                                 <View style={styles.confirmationMark} />
-                                <Text style={styles.confirmationText}>Captura local lista para confirmación</Text>
+                                <Text style={styles.confirmationText}>La foto está guardada en el teléfono.</Text>
                               </View>
                               <ActionButton
                                 label="Confirmar foto y continuar"
@@ -1728,7 +1727,7 @@ function PristinoApp() {
                       ) : null}
 
                       {canWrite && inspectionStage === 'findings' ? (
-                        <Card code="03 / EVIDENCIA" title="Registra los hallazgos">
+                        <Card code="03 / EVIDENCIA" title="Anota lo que encontraste">
                           <SelectedLotStrip lot={selectedLot} />
                           <EvidenceNotice
                             inferenceReason={
@@ -1740,7 +1739,7 @@ function PristinoApp() {
                           />
                           <DeclarationField
                             label="Medición manual de metabisulfito"
-                            description="Se marca como no medido hasta que declares una medición y sus valores."
+                            description="Elige «Medido» si tomaste la lectura y escribe el rango."
                             value={inspectionForm.metabisulfiteMeasured}
                             trueLabel="Medido"
                             falseLabel="No medido"
@@ -1839,8 +1838,8 @@ function PristinoApp() {
                                 }
                               />
                               <Text style={styles.mlPanelText}>
-                                El resultado ya está incorporado al borrador. Puedes continuar
-                                directamente a la revisión del registro.
+                                El resultado ya está en el borrador. Puedes pasar a revisar
+                                el registro.
                               </Text>
                               <ActionButton
                                 label="Editar evaluación WSSV"
@@ -1861,7 +1860,7 @@ function PristinoApp() {
                             <>
                               <DeclarationField
                                 label="Evaluación WSSV"
-                                description="Se marca como no evaluado cuando el análisis automático no entrega un resultado."
+                                description="Si el análisis de la foto no da resultado, elige «No evaluado»."
                                 value={inspectionForm.wssvAssessed}
                                 trueLabel="Evaluado"
                                 falseLabel="No evaluado"
@@ -1885,7 +1884,7 @@ function PristinoApp() {
                                 <>
                                   <DeclarationField
                                     label="Resultado visual WSSV"
-                                    description="Registra la observación realizada durante la inspección."
+                                    description="Marca lo que observaste en la muestra."
                                     value={inspectionForm.wssvDetected}
                                     trueLabel="Detectado"
                                     falseLabel="No detectado"
@@ -1943,7 +1942,7 @@ function PristinoApp() {
                       ) : null}
 
                       {canWrite && inspectionStage === 'review' ? (
-                        <Card code="04 / REVISIÓN" title="Confirma antes de registrar">
+                        <Card code="04 / REVISIÓN" title="Revisa antes de guardar">
                           <SelectedLotStrip lot={selectedLot} />
                           <ManifestTable
                             rows={[
@@ -1997,12 +1996,12 @@ function PristinoApp() {
                             ]}
                           />
                           <Text style={styles.helpText}>
-                            Al registrar, el servidor recalculará el semáforo. Si no hay conexión, se
-                            conservará el mismo identificador de solicitud para los reintentos.
+                            Al guardar, el servidor recalcula el semáforo. Si no hay señal, la
+                            inspección queda en cola y se reintenta con el mismo identificador.
                           </Text>
                           <ActionButton
-                            label="Registrar inspección"
-                            pendingLabel="Registrando inspección…"
+                            label="Guardar inspección"
+                            pendingLabel="Guardando inspección…"
                             onPress={handleSubmitInspection}
                             isPending={isPending}
                             reduceMotion={reduceMotion}
@@ -2029,16 +2028,16 @@ function PristinoApp() {
                       <ModeHeading
                         eyebrow="TRAZABILIDAD HUMANA"
                         title="Registro sanitario"
-                        description="Vincula las condiciones del operario con el lote activo."
+                        description="Anota cómo está el operario que trabajó este lote."
                       />
                       <ActiveLotPicker
                         code="SAN / LOTE"
-                        title="Lote vinculado al control"
+                        title="Lote del control"
                         lots={lots}
                         selectedLotId={selectedLotId}
                         onSelect={handleSelectLot}
                         isTablet={isTablet}
-                        emptyMessage="No hay lotes disponibles para vincular al control sanitario."
+                        emptyMessage="No hay lotes disponibles para el control sanitario."
                       />
                       {!canWrite ? (
                         <ReadOnlyNotice />
@@ -2130,7 +2129,7 @@ function PristinoApp() {
                           ) : null}
                           <DeclarationField
                             label="Aptitud para el trabajo"
-                            description="Declara la aptitud de forma explícita. Con síntomas o heridas solo puede registrarse como no apto."
+                            description="Si tiene síntomas o heridas, solo puede quedar como «No apto»."
                             value={healthRecordForm.isFitForWork}
                             trueLabel="Apto"
                             falseLabel="No apto"
@@ -2157,12 +2156,12 @@ function PristinoApp() {
                     <View style={styles.modeStack}>
                       <ModeHeading
                         eyebrow="EXPEDIENTE DEL LOTE"
-                        title="Expediente verificable"
-                        description="Consulta criterios, resultados y comprobantes sin confundir observación manual con validación."
+                        title="Expediente del lote"
+                        description="Revisa semáforo, inspecciones, laboratorio y reportes. Lo manual y lo firmado van marcados por separado."
                       />
                       <ActiveLotPicker
                         code="LOTE / TRAZA"
-                        title="Selecciona el expediente"
+                        title="Elige un lote para ver su expediente"
                         lots={lots}
                         selectedLotId={selectedLotId}
                         onSelect={handleSelectLot}
@@ -2208,7 +2207,7 @@ function PristinoApp() {
                         />
                       ) : null}
 
-                      <Card code="REPORTE" title="Snapshot verificable">
+                      <Card code="REPORTE" title="Reporte del lote">
                         <SelectedLotStrip lot={selectedLot} />
                         {canWrite ? (
                           <ActionButton
@@ -2220,13 +2219,13 @@ function PristinoApp() {
                           />
                         ) : (
                           <Text style={styles.helpText}>
-                            Tu rol permite consultar evidencia, pero no generar nuevos reportes.
+                            Tu perfil puede ver la evidencia, pero no generar reportes nuevos.
                           </Text>
                         )}
                         {canWrite && selectedLot && !selectedLotHasInspection ? (
                           <View style={styles.inlineWarning}>
                             <Text style={styles.warningText} selectable>
-                              Generación deshabilitada: este lote todavía no tiene inspecciones.
+                              Este lote aún no tiene inspecciones, por eso no se puede generar el reporte.
                             </Text>
                           </View>
                         ) : null}
@@ -2236,7 +2235,7 @@ function PristinoApp() {
                         <MotionPanel key={lastReport.id} reduceMotion={reduceMotion}>
                           <Card code="EMITIDO" title="Reporte creado">
                             <InfoRow label="ID del reporte" value={lastReport.id} selectable />
-                            <InfoRow label="Hash del snapshot" value={lastReport.hash} selectable mono />
+                            <InfoRow label="Hash del reporte" value={lastReport.hash} selectable mono />
                             <InfoRow
                               label="URL pública"
                               value={lastReport.publicReportUrl ?? 'No disponible'}
@@ -2273,7 +2272,7 @@ function PristinoApp() {
                                   accessibilityRole="image"
                                   accessibilityLabel="Código QR del reporte público"
                                 />
-                                <Text style={styles.qrCaption}>Enlace público del snapshot</Text>
+                                <Text style={styles.qrCaption}>Enlace público del reporte</Text>
                               </View>
                             ) : null}
                           </Card>
@@ -2418,7 +2417,7 @@ function AppHeader({ pendingCount }: { pendingCount: number }) {
         </View>
         <View style={styles.headerCopy}>
           <Text style={styles.title}>Pristino</Text>
-          <Text style={styles.subtitle}>Trazabilidad sanitaria y operación de campo</Text>
+          <Text style={styles.subtitle}>Inspección y trazabilidad de lotes de camarón</Text>
         </View>
         {pendingCount > 0 ? (
           <View style={styles.queueBadge}>
@@ -2469,7 +2468,7 @@ function ProfileView({
       <ModeHeading
         eyebrow="PERFIL"
         title={me.name}
-        description="Información de la sesión activa y sincronización de datos."
+        description="Tu cuenta, los envíos pendientes y las reglas de mercado."
       />
       <Card code="SESIÓN" title="Detalles de la cuenta">
         <View style={styles.sessionIdentity}>
@@ -2478,14 +2477,14 @@ function ProfileView({
         </View>
         <InfoRow label="Rol" value={formatRole(me.role)} />
       </Card>
-      <Card code="SINCRONIZACIÓN" title="Cola local">
+      <Card code="SINCRONIZACIÓN" title="Pendientes de envío">
         <View style={styles.syncContent}>
           <Text style={styles.syncCount}>
             {pendingCount === 0
-              ? 'No hay inspecciones pendientes de sincronizar.'
+              ? 'No hay nada pendiente por enviar.'
               : pendingCount === 1
-                ? '1 inspección pendiente de sincronizar.'
-                : `${pendingCount} inspecciones pendientes de sincronizar.`}
+                ? 'Tienes 1 inspección esperando envío.'
+                : `Tienes ${pendingCount} inspecciones esperando envío.`}
           </Text>
           {canWrite ? (
             <ActionButton
@@ -2498,7 +2497,7 @@ function ProfileView({
               reduceMotion={reduceMotion}
             />
           ) : (
-            <Text style={styles.helpText}>El rol {formatRole(me.role)} no puede sincronizar registros de escritura.</Text>
+            <Text style={styles.helpText}>El perfil {formatRole(me.role)} no puede sincronizar registros.</Text>
           )}
         </View>
       </Card>
@@ -2681,17 +2680,17 @@ function OverviewView({
       <View style={[styles.overviewHero, isTablet ? styles.overviewHeroTablet : null]}>
         <View style={styles.overviewHeroCopy}>
           <Text style={styles.overviewTitle} accessibilityRole="header">
-            Control de embarque, {me.name.split(' ')[0]}.
+            Hola, {me.name.split(' ')[0]}.
           </Text>
           <Text style={styles.modeDescription} selectable>
-            Lectura consolidada de custodia, inspecciones y documentos para
-            {me.company?.name ? ` ${me.company.name}` : ' el ámbito multiempresa autorizado'}.
+            Resumen de lotes, inspecciones y documentos
+            {me.company?.name ? ` de ${me.company.name}` : ' de tus empresas'}.
           </Text>
         </View>
         <View style={styles.custodyStamp}>
-          <Text style={styles.infoLabel}>Ámbito de custodia</Text>
+          <Text style={styles.infoLabel}>Empresa a cargo</Text>
           <Text style={styles.custodyCompany} selectable>
-            {me.company?.name ?? 'Acceso multiempresa'}
+            {me.company?.name ?? 'Varias empresas'}
           </Text>
           {me.company?.taxId ? (
             <Text style={styles.custodyMeta} selectable>RUC {me.company.taxId}</Text>
@@ -2704,20 +2703,20 @@ function OverviewView({
       </View>
 
       <View style={[styles.metricGrid, isTablet ? styles.metricGridTablet : null]} accessibilityLabel="Resumen de registros">
-        <MetricCard icon="cube-outline" label="Lotes totales" value={lots.length} isTablet={isTablet} />
+        <MetricCard icon="cube-outline" label="Lotes" value={lots.length} isTablet={isTablet} />
         <MetricCard icon="clipboard-outline" label="Inspecciones" value={totals.inspections} isTablet={isTablet} />
         <MetricCard icon="document-text-outline" label="Reportes" value={totals.reports} isTablet={isTablet} />
         <MetricCard icon="camera-outline" label="Fotografías" value={totals.photos} isTablet={isTablet} />
         <MetricCard
           icon="warning-outline"
-          label="Alertas rojas / lote activo"
+          label="Alertas rojas del lote"
           value={activeRedAlerts}
           isTablet={isTablet}
           tone={activeRedAlerts > 0 ? 'red' : 'neutral'}
         />
         <MetricCard
           icon="cloud-upload-outline"
-          label="Cola local"
+          label="Pendientes de envío"
           value={pendingCount}
           isTablet={isTablet}
           tone={pendingCount > 0 ? 'yellow' : 'neutral'}
@@ -2751,16 +2750,16 @@ function OverviewView({
         onSelect={onSelectLot}
         isTablet={isTablet}
         limit={3}
-        emptyMessage="No hay lotes visibles en este ámbito."
+        emptyMessage="Todavía no hay lotes para mostrar."
       />
 
-      <Card code="ATAJOS" title="Continuar operación">
+      <Card code="ATAJOS" title="Seguir trabajando">
         <View style={[styles.quickActionGrid, isTablet ? styles.quickActionGridTablet : null]}>
           <QuickAction
             icon="scan-outline"
             code="02"
             title="Inspección"
-            description="Captura foto y hallazgos manuales."
+            description="Toma o sube una foto y anota lo que ves."
             onPress={() => onNavigate('inspection')}
             disabled={isPending}
           />
@@ -2768,7 +2767,7 @@ function OverviewView({
             icon="medkit-outline"
             code="03"
             title="Sanidad"
-            description="Vincula la aptitud del operario."
+            description="Registra si el operario está apto para trabajar."
             onPress={() => onNavigate('health')}
             disabled={isPending}
           />
@@ -2776,7 +2775,7 @@ function OverviewView({
             icon="documents-outline"
             code="04"
             title="Expediente"
-            description="Revisa evidencia, reportes y anclajes."
+            description="Mira el laboratorio, los reportes y el anclaje."
             onPress={() => onNavigate('evidence')}
             disabled={isPending}
           />
@@ -3584,7 +3583,7 @@ function CameraCaptureModal({
           <View style={styles.cameraTopCopy}>
             <Text style={styles.cameraTopTitle}>{isReviewing ? 'Revisa la fotografía' : 'Captura de muestra'}</Text>
             <Text style={styles.cameraTopText}>
-              {isReviewing ? 'Confirma el encuadre antes de continuar.' : 'Encuadra el camarón dentro de la guía.'}
+              {isReviewing ? 'Revisa que el camarón se vea bien antes de seguir.' : 'Centra el camarón dentro del recuadro.'}
             </Text>
           </View>
         </View>
@@ -3647,10 +3646,10 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
         <View style={styles.mlPanelHeader}>
           <ActivityIndicator color={colors.coral} accessibilityLabel="Analizando WSSV" />
           <View style={styles.mlPanelCopy}>
-            <Text style={styles.mlPanelTitle}>Analizando la fotografía</Text>
+            <Text style={styles.mlPanelTitle}>Analizando la foto</Text>
           </View>
         </View>
-        <Text style={styles.mlPanelText}>Revisando patrones visuales de la muestra.</Text>
+        <Text style={styles.mlPanelText}>Buscando patrones de WSSV y branquias en la muestra.</Text>
       </View>
     );
   }
@@ -3658,8 +3657,8 @@ function WssvAnalysisPanel({ analysis }: { analysis: WssvAnalysisState }) {
   if (analysis.status === 'error') {
     return (
       <View style={styles.mlPanel} accessibilityLiveRegion="polite">
-        <Text style={styles.mlPanelTitle}>Análisis no disponible</Text>
-        <Text style={styles.mlPanelText}>Puedes continuar con la evaluación visual de la muestra.</Text>
+        <Text style={styles.mlPanelTitle}>No se pudo analizar la foto</Text>
+        <Text style={styles.mlPanelText}>Puedes seguir con la evaluación manual.</Text>
       </View>
     );
   }
@@ -3708,7 +3707,7 @@ function EvidenceNotice({
       </Text>
       <Text style={styles.evidenceNoticeText}>
         {inferenceReason ??
-          'Registra las observaciones de la muestra para completar esta inspección.'}
+          'Anota lo que viste en la muestra para completar la inspección.'}
       </Text>
     </View>
   );
@@ -3719,10 +3718,10 @@ function ReadOnlyNotice() {
   return (
     <View style={styles.readOnlyNotice}>
       <Text style={styles.readOnlyCode}>Modo consulta</Text>
-      <Text style={styles.readOnlyTitle}>Escritura restringida por rol</Text>
+      <Text style={styles.readOnlyTitle}>Tu perfil es de solo lectura</Text>
       <Text style={styles.bodyText}>
-        Puedes consultar lotes, inspecciones, laboratorio, sanidad, estados, reportes y anclajes.
-        La captura, sincronización, escritura sanitaria y emisión requieren un perfil Supervisor o Administrador.
+        Puedes ver lotes, inspecciones, laboratorio, sanidad, semáforos, reportes y anclajes. Para
+        capturar, sincronizar, registrar sanidad o emitir reportes necesitas un perfil de Supervisor o Administrador.
       </Text>
     </View>
   );
@@ -3753,8 +3752,8 @@ function LabSimulationForm({
     <View style={styles.unanchoredPanel}>
       <Text style={styles.recordTitle}>Preparar resultado ficticio</Text>
       <Text style={styles.helpText} selectable>
-        Edita los valores antes de emitir. El resultado quedará inmutable y rotulado como
-        sandbox sin validez regulatoria ni comercial.
+        Revisa los valores antes de emitir. El resultado no se podrá cambiar y quedará
+        marcado como sandbox, sin validez regulatoria ni comercial.
       </Text>
       <FormField
         label="Metabisulfito (mg/kg)"
@@ -3839,7 +3838,7 @@ function LotTraceView({
     <>
       <Card code="FICHA / LOTE" title={`${trace.batchCode} / ${trace.company.name}`}>
         <Text style={styles.helpText}>
-          Vista operativa en vivo. Cada reporte conserva por separado su snapshot inmutable.
+          Así está el lote ahora. Cada reporte guarda su propia versión fija y no cambia.
         </Text>
         <View style={[styles.factGrid, isTablet ? styles.factGridTablet : null]}>
           <FactTile label="Empresa" value={`${trace.company.name} / RUC ${trace.company.taxId}`} isTablet={isTablet} />
@@ -4025,7 +4024,7 @@ function LotTraceView({
         </View>
       </View>
 
-      <Card code="REPORTES / ANCLAJES" title={`Snapshots históricos (${trace.reports.length})`}>
+      <Card code="REPORTES / ANCLAJES" title={`Reportes emitidos (${trace.reports.length})`}>
         {trace.reports.length === 0 ? (
           <Text style={styles.emptyText}>Este lote aún no tiene reportes.</Text>
         ) : (
@@ -4047,7 +4046,7 @@ function LotTraceView({
                 {report.supersededAt ? (
                   <InfoRow label="Supersedido" value={formatDate(report.supersededAt)} />
                 ) : null}
-                <InfoRow label="Hash del snapshot" value={report.hash} selectable mono />
+                <InfoRow label="Hash del reporte" value={report.hash} selectable mono />
                 <InfoRow label="Hash del PDF" value={report.pdfHash ?? 'No disponible'} selectable mono />
                 <View style={styles.reportActionRow}>
                   <View style={styles.reportActionButton}>
@@ -4104,7 +4103,7 @@ function LotTraceView({
                 ) : (
                   <View style={styles.unanchoredPanel}>
                     <StatusBadge label="Anclaje pendiente" tone="yellow" />
-                    <Text style={styles.helpText}>Este snapshot existe y no será reemplazado al reintentar.</Text>
+                    <Text style={styles.helpText}>Este reporte ya existe y no se reemplaza al reintentar.</Text>
                     {canWrite && !report.supersededAt ? (
                       <ActionButton
                         label="Reintentar anclaje existente"
@@ -4376,28 +4375,28 @@ function getWssvPresentation(result: WssvInferenceResult, colors: ThemeColors) {
   if (result.verdict === 'WSSV_CANDIDATE') {
     return {
       color: colors.trafficRed,
-      title: 'Resultado compatible con WSSV',
-      description: 'La imagen presenta patrones compatibles. Continúa con la confirmación de laboratorio.',
+      title: 'Compatible con WSSV',
+      description: 'La foto muestra patrones compatibles con WSSV. Confírmalo con el laboratorio.',
     };
   }
   if (result.verdict === 'HEALTHY_CANDIDATE') {
     if (result.dominantClass === 'Branquias Negras') {
       return {
         color: colors.trafficYellow,
-        title: 'Revisión de branquias recomendada',
-        description: 'El modelo detectó apariencia de branquias oscuras. Se recomienda una revisión visual adicional.',
+        title: 'Posibles branquias negras',
+        description: 'La foto se parece a branquias negras. Revisa la muestra a simple vista.',
       };
     }
     return {
       color: colors.trafficGreen,
-      title: 'Resultado visual favorable',
-      description: 'La imagen se clasificó como saludable. Mantén el protocolo de revisión del lote.',
+      title: 'Se ve sano',
+      description: 'La foto se clasificó como sana. Sigue con el protocolo del lote.',
     };
   }
   return {
     color: colors.trafficYellow,
-    title: 'Vuelve a tomar la fotografía',
-    description: 'Mejora la luz, el enfoque y el encuadre para obtener una lectura más clara.',
+    title: 'Vuelve a tomar la foto',
+    description: 'Busca mejor luz, enfoca bien y centra el camarón en el recuadro.',
   };
 }
 
@@ -4540,15 +4539,15 @@ function getErrorMessage(error: unknown) {
 function normalizeApiErrorMessage(message: string, status?: number) {
   const normalized = message.trim().toLowerCase().replace(/[.!]+$/, '');
   const translations: Record<string, string> = {
-    'invalid credentials': 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.',
-    unauthorized: 'No fue posible validar tu sesión. Inicia sesión nuevamente.',
+    'invalid credentials': 'Correo o contraseña incorrectos. Revísalos e intenta de nuevo.',
+    unauthorized: 'Tu sesión no es válida. Inicia sesión otra vez.',
     'forbidden resource': 'Tu cuenta no tiene permiso para realizar esta acción.',
-    'internal server error': 'El servicio tuvo un problema temporal. Intenta nuevamente en unos momentos.',
+    'internal server error': 'El servicio falló por un momento. Intenta de nuevo en un rato.',
   };
 
   if (translations[normalized]) return translations[normalized];
   if (!message.trim() && status === 401) {
-    return 'Credenciales incorrectas. Verifica el correo y la contraseña e intenta nuevamente.';
+    return 'Correo o contraseña incorrectos. Revísalos e intenta de nuevo.';
   }
 
   return message.trim() || 'La solicitud no pudo completarse.';
@@ -4717,7 +4716,7 @@ async function fetchWithTimeout(
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (requestError) {
     if (requestError instanceof Error && requestError.name === 'AbortError') {
-      throw new Error('La conexión tardó demasiado. Verifica internet e intenta nuevamente.');
+      throw new Error('La conexión tardó demasiado. Revisa tu internet e intenta de nuevo.');
     }
     throw requestError;
   } finally {

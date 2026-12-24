@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     template: '%s | Prístino',
   },
   description:
-    'Control preexportación, evidencia sanitaria y trazabilidad de lotes de camarón.',
+    'Inspección, evidencia sanitaria y trazabilidad de lotes de camarón.',
   applicationName: 'Prístino',
   icons: {
     icon: '/pristino-mark.png',
