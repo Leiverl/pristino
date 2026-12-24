@@ -13,6 +13,7 @@ import { CompaniesModule } from './companies/companies.module';
 import { DemoModule } from './demo/demo.module';
 import { InspectionsModule } from './inspections/inspections.module';
 import { LotsModule } from './lots/lots.module';
+import { MaintenanceService } from './maintenance/maintenance.service';
 import { MarketRulesModule } from './market-rules/market-rules.module';
 import { PhotosModule } from './photos/photos.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -51,6 +52,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
   controllers: [AppController],
   providers: [
     AppService,
+    MaintenanceService,
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,

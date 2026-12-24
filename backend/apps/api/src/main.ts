@@ -57,7 +57,7 @@ async function bootstrap() {
   }
 
   const port = Number(process.env.PORT ?? process.env.API_PORT ?? 3001);
-  await app.listen(port, '0.0.0.0');
+  await app.listen(port, process.env.HOST ?? '0.0.0.0');
 }
 
 function validateProductionEnvironment() {
@@ -66,7 +66,7 @@ function validateProductionEnvironment() {
   }
 
   const requiredSecrets = [
-    'DATABASE_URL',
+    ...(process.env.AMPLIFY_BACKEND_BRANCH_ARN ? [] : ['DATABASE_URL']),
     'JWT_SECRET',
     'JWT_REFRESH_SECRET',
     'CORS_ORIGINS',
@@ -125,10 +125,13 @@ function validateProductionEnvironment() {
   const hasSupabase = !!(
     process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
   );
+  const hasS3 = Boolean(
+    process.env.BUCKET_NAME?.trim() && process.env.BUCKET_REGION?.trim(),
+  );
 
-  if (!hasCloudinary && !hasSupabase) {
+  if (!hasCloudinary && !hasSupabase && !hasS3) {
     throw new Error(
-      'Either Cloudinary (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) or Supabase (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_STORAGE_BUCKET) must be configured in production.',
+      'Either Cloudinary, Supabase Storage or the Amplify S3 integration (BUCKET_NAME, BUCKET_REGION) must be configured in production.',
     );
   }
 

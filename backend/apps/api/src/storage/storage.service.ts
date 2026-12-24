@@ -5,6 +5,13 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { v2 as cloudinary } from 'cloudinary';
 import { access, mkdir, unlink, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
@@ -21,11 +28,31 @@ export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private cloudinaryInitialized = false;
   private bucketVerification?: Promise<void>;
+  private s3Client: S3Client | null = null;
 
   constructor(private readonly configService: ConfigService) {}
 
   async upload(key: string, data: Buffer, contentType: string) {
     assertSafeObjectKey(key);
+
+    const s3Config = this.getS3Config();
+    if (s3Config) {
+      if (data.length === 0) {
+        throw new BadRequestException(
+          'La fotografia recibida esta vacia. Capturala nuevamente.',
+        );
+      }
+      await this.getS3Client(s3Config.region).send(
+        new PutObjectCommand({
+          Bucket: s3Config.bucket,
+          Key: key,
+          Body: data,
+          ContentType: contentType,
+        }),
+      );
+      return key;
+    }
+
     const cloudinaryConfig = this.getCloudinaryConfig();
 
     if (cloudinaryConfig) {
@@ -81,6 +108,15 @@ export class StorageService {
       await access(this.getLocalFilePath(key));
       const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
       return `local://${encodePath(key)}?expires=${expiresAt}`;
+    }
+
+    const s3Config = this.getS3Config();
+    if (s3Config) {
+      return getSignedUrl(
+        this.getS3Client(s3Config.region),
+        new GetObjectCommand({ Bucket: s3Config.bucket, Key: key }),
+        { expiresIn: expiresInSeconds },
+      );
     }
 
     const cloudinaryConfig = this.getCloudinaryConfig();
@@ -152,6 +188,14 @@ export class StorageService {
       return;
     }
 
+    const s3Config = this.getS3Config();
+    if (s3Config) {
+      await this.getS3Client(s3Config.region).send(
+        new DeleteObjectCommand({ Bucket: s3Config.bucket, Key: key }),
+      );
+      return;
+    }
+
     const cloudinaryConfig = this.getCloudinaryConfig();
 
     if (cloudinaryConfig) {
@@ -186,6 +230,20 @@ export class StorageService {
         'Could not remove file from Supabase Storage.',
       );
     }
+  }
+
+  private getS3Config() {
+    const bucket = this.configService.get<string>('BUCKET_NAME')?.trim();
+    const region = this.configService.get<string>('BUCKET_REGION')?.trim();
+    if (!bucket || !region) return null;
+    return { bucket, region };
+  }
+
+  private getS3Client(region: string) {
+    if (!this.s3Client) {
+      this.s3Client = new S3Client({ region });
+    }
+    return this.s3Client;
   }
 
   private getCloudinaryConfig() {

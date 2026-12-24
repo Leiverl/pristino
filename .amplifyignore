@@ -31,3 +31,5 @@ uploads/
 .env
 .env.*
 !.env.example
+
+backend/apps/api/.amplify/

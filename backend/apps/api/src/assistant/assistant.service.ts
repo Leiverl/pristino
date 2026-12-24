@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  BedrockRuntimeClient,
+  ConverseCommand,
+} from '@aws-sdk/client-bedrock-runtime';
 import type { AssistantChatRequestDto, AssistantChatResponseDto } from './dto/assistant-request.dto';
 
 @Injectable()
@@ -19,6 +23,9 @@ export class AssistantService {
   async chat(dto: AssistantChatRequestDto): Promise<AssistantChatResponseDto> {
     const systemPrompt = this.buildPrompt(dto.message, dto.context);
 
+    const bedrockReply = await this.tryBedrock(systemPrompt);
+    if (bedrockReply) return bedrockReply;
+
     if (this.groqApiKey) {
       const groqReply = await this.tryGroq(systemPrompt);
       if (groqReply) return groqReply;
@@ -33,6 +40,39 @@ export class AssistantService {
       text: 'El asistente de IA no está disponible ahora. El Copiloto básico sigue funcionando.',
       actions: [],
     };
+  }
+
+  private async tryBedrock(
+    systemPrompt: string,
+  ): Promise<AssistantChatResponseDto | null> {
+    const region = this.configService.get<string>('BEDROCK_REGION')?.trim();
+    const modelId = (
+      this.configService.get<string>('BEDROCK_MODEL_ID') ??
+      this.configService.get<string>('AI_MODEL_ID')
+    )?.trim();
+    if (!region || !modelId) return null;
+
+    try {
+      const client = new BedrockRuntimeClient({ region });
+      const response = await client.send(
+        new ConverseCommand({
+          modelId,
+          messages: [
+            { role: 'user', content: [{ text: systemPrompt }] },
+          ],
+          inferenceConfig: { temperature: 0.3, maxTokens: 512 },
+        }),
+      );
+      const text = response.output?.message?.content?.[0]?.text;
+      if (!text) return null;
+      return this.parseJsonResponse(text);
+    } catch (error) {
+      this.logger.error(
+        'Bedrock API call failed',
+        error instanceof Error ? error.message : String(error),
+      );
+      return null;
+    }
   }
 
   private async tryGroq(systemPrompt: string): Promise<AssistantChatResponseDto | null> {

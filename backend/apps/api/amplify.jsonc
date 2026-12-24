@@ -1,0 +1,14 @@
+{
+  "name": "pristino-api",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint dist/main.js",
+    "output_directory": ".amplify",
+    "root_directory": "backend/apps/api"
+  },
+  "backend": {}
+}
