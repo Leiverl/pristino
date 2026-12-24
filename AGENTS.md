@@ -12,7 +12,7 @@ Revision de contexto: 25 de julio de 2026. Si el codigo cambia despues de esta f
 ## Arquitectura
 
 - `backend/apps/api/src/main.ts`: API REST NestJS 11. Autenticacion global; solo la omiten handlers con `@Public()`.
-- `backend/apps/worker/src/main.ts`: proceso NestJS independiente (no un hilo del API). Limpia sesiones vencidas/revocadas al iniciar y cada hora. El arranque modifica datos; falla si la limpieza inicial falla. Usa solo `DATABASE_URL`, no necesita JWT/Storage/blockchain.
+- `backend/apps/worker/src/main.ts`: proceso NestJS heredado; ya no se despliega. La limpieza de sesiones vencidas/revocadas se ejecuta dentro del API (`backend/apps/api/src/maintenance/maintenance.service.ts`) al arrancar y cada hora mientras el proceso siga vivo, porque Amplify Gen 3 no tiene cron.
 - `backend/libs/prisma/schema.prisma`: solo esquema y herramientas PostgreSQL. API y worker importan `@prisma/client` directamente. Hay 10 migraciones hasta `20260724020000_laboratory_timestamp_precision`.
 - `apps/dashboard/src/app`: Next.js 16 App Router. `src/app/public/report/[hash]/page.tsx` es el visor publico multiidioma (ES/EN/JA/ZH). No tiene suite de pruebas automatizada.
 - `apps/mobile/index.ts` registra `App.tsx` monolitico (~5000+ lineas): tipos, temas, navegacion, vistas, API y componentes. Navegacion por estado (`AuthenticatedMode`), no Expo Router. 5 tabs: Resumen, Inspeccion, Sanidad, Expediente, Perfil.
@@ -26,7 +26,7 @@ Revision de contexto: 25 de julio de 2026. Si el codigo cambia despues de esta f
 - Los comandos Prisma requieren `DATABASE_URL` y `DIRECT_URL`. En PostgreSQL simple (sin Supabase), la migracion `20260717001000_private_storage_bucket` falla porque usa tablas de `storage.buckets`. Marcala como resuelta con `npx prisma migrate resolve --applied 20260717001000_private_storage_bucket --schema backend/libs/prisma/schema.prisma` y continua.
 - API y worker llaman `ConfigModule.forRoot()` sin `envFilePath`. La busqueda depende del directorio de trabajo; los comandos de workspace no cargan `.env` raiz automaticamente. Exporta variables explicitamente o usa un `.env` local ignorado dentro del paquete.
 - `npm run prisma:verify:fresh` lee `backend/libs/prisma/.env`, pero las variables ya exportadas tienen prioridad. Puede modificar `storage.buckets.pristino-files` global.
-- Dashboard usa API Railway de produccion si falta `NEXT_PUBLIC_API_URL`; mobile usa el mismo endpoint productivo como default.
+- Dashboard y mobile usan `https://pristino-api.amplify.app` (API en Amplify Gen 3) como endpoint productivo.
 - Para ejecucion 100% local con PostgreSQL/pgAdmin: `GUIA_EJECUCION_LOCAL_PRISTINO.md`.
 - `SWAGGER_ENABLED` solo se desactiva con la cadena exacta `false`. Cualquier otro valor (incluyendo vacio) lo activa.
 
@@ -52,7 +52,7 @@ Revision de contexto: 25 de julio de 2026. Si el codigo cambia despues de esta f
 - Las migraciones son autoritativas. No uses `prisma db push`: no reproduce triggers SQL de inmutabilidad de reportes ni anclajes.
 - No edites migraciones ya aplicadas. Crea nueva con `npm run migrate:dev --workspace @pristino/prisma`, inspecciona su SQL, verifica.
 - Docker Compose no equivale a produccion: no ejecuta migraciones, PostgreSQL simple no incluye Supabase Storage, y sus contextos de build no reproducen el build del workspace raiz.
-- Storage: Cloudinary es primario (recursos `authenticated` + URLs firmadas). Supabase Storage es fallback si faltan las 3 vars Cloudinary. Local `.uploads/` solo en `NODE_ENV=development`.
+- Storage: en Amplify el primario es Amazon S3 via integracion `pristino_storage` (`BUCKET_NAME`, `BUCKET_REGION`, URLs firmadas). Cloudinary y Supabase Storage siguen como fallbacks si faltan esas vars. Local `.uploads/` solo en `NODE_ENV=development`.
 - Cloudinary errores comunes: HTTP 401/403 = credenciales incorrectas; el servicio redacta secretos en logs. Usa `cloudinary.utils.private_download_url(publicId, format, { resource_type: 'image', type: 'authenticated', expires_at })` para URLs firmadas.
 - Storage guarda claves de objeto, nunca URLs firmadas. Los buckets productivos permanecen privados.
 - `LAB_WEBHOOK_SECRET` y `LAB_ALLOWED_ACCREDITATIONS` no son obligatorios para arrancar el API. Sin ellos, el sandbox funciona pero el webhook real queda desactivado.
@@ -82,8 +82,12 @@ Revision de contexto: 25 de julio de 2026. Si el codigo cambia despues de esta f
 
 ## Despliegue
 
-- API Railway usa `/railway.json`. Predeploy ejecuta migraciones. Worker Railway debe usar explicitamente `/railway-worker.json`; si no, Railway deploya el API en el worker. Worker no ejecuta migraciones.
-- Vercel: Root Directory = `apps/dashboard`, `NEXT_PUBLIC_API_URL` obligatoria. Si cambia el dominio del dashboard, actualiza `CORS_ORIGINS` y `PUBLIC_REPORT_BASE_URL` en el API y redeploya.
+- Todo se despliega en AWS Amplify Gen 3 (region `us-east-2`), sin Railway ni Vercel.
+- Dashboard: app `pristino-dashboard`, config `apps/dashboard/amplify.jsonc`; deploy desde la raiz con `aws amplifygen3 deploy --app pristino-dashboard --filter apps/dashboard` (agregar `-e production` con confirmacion). `NEXT_PUBLIC_API_URL` se define con `aws amplifygen3 var set` por entorno.
+- API: app `pristino-api`, config `backend/apps/api/amplify.jsonc`; adapter Node (`scripts/amplify-build.mjs` + copia del wasm de Prisma). Deploy con `aws amplifygen3 deploy --app pristino-api --filter backend/apps/api`. Usa Supabase PostgreSQL, S3 (`pristino_storage`) y Bedrock (`pristino_ai`).
+- No existe backend administrado de Amplify para `pristino-api` por limite de backends de la cuenta; las migraciones productivas se aplican desde `backend/apps/api/migrations` contra Supabase. No ejecutes `prisma migrate deploy` contra Supabase.
+- Si cambia el dominio del dashboard, actualiza `CORS_ORIGINS` y `PUBLIC_REPORT_BASE_URL` en la app `pristino-api` y redeploya.
+- El APK movil usa `EXPO_PUBLIC_API_URL=https://pristino-api.amplify.app` en `apps/mobile/eas.json` y `defaultMobileApiUrl`; requiere rebuild EAS para tomar cambios de URL/fuentes.
 - EAS: proyecto `@leiverlz1/pristino`. Build 16 finalizado: `55e27fd9-2d86-400b-9022-7c84f2651164`. `eas.json` usa `autoIncrement: true` en preview. `apps/mobile/android/` esta excluido del repo; EAS regenera Android en Linux.
 - Para APK por QR: Play Protect puede analizarlo. No documentes ni implementes bypasses.
 - Las URLs no deben contener `localhost`, valores separados por coma ni rutas concatenadas. `PUBLIC_REPORT_BASE_URL` acepta una sola URL.

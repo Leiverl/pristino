@@ -24,11 +24,13 @@ export class PrismaService
  */
 export async function createPrismaService(): Promise<PrismaService> {
   const usesAmplifyBackend = Boolean(process.env.AMPLIFY_BACKEND_BRANCH_ARN);
-  const client = usesAmplifyBackend
-    ? new PrismaClient({
-        adapter: new PrismaPg(await createDatabaseConnector().pgConfig()),
-      })
-    : new PrismaClient();
+  const poolConfig = usesAmplifyBackend
+    ? await createDatabaseConnector().pgConfig()
+    : { connectionString: process.env.DATABASE_URL };
+
+  const client = new PrismaClient({
+    adapter: new PrismaPg(poolConfig),
+  });
 
   await client.$connect();
   return client as unknown as PrismaService;

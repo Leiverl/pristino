@@ -12,7 +12,7 @@ marketing/
 docs/
 ml/
 load-tests/
-scripts/
+/scripts/
 apps/mobile/android/
 apps/mobile/.expo/
 apps/mobile/.expo-shared/
@@ -33,3 +33,4 @@ uploads/
 !.env.example
 
 backend/apps/api/.amplify/
+backend/apps/api/node_modules/
